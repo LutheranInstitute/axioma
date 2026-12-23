@@ -2,7 +2,7 @@
 
 **æ agentic neuron · signed cell · Neuromitosis 0.2 tissue · Rust → WASM**
 
-Status: **research prototype, frozen at 0.2.6** (2026-12-23). Proposed semantics for an engineering hypothesis, not a security product and not production-ready. Apache-2.0.
+Status: **research prototype, frozen at 0.2.6** (2026-12-23). **Behavior verified; bit reproducibility still open** (`receipts/0.2.6-ci.json`). Proposed semantics for an engineering hypothesis, not a security product and not production-ready. Apache-2.0.
 
 > Intelligence compounds. Authority does not. · Many intelligences. One human principal.
 

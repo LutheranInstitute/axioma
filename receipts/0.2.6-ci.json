@@ -1,0 +1,53 @@
+{
+  "schema": "ae.build.receipt/0.1",
+  "version": "0.2.6",
+  "source": "CI",
+  "run": "https://github.com/LutheranInstitute/axioma/actions/runs/51359458356",
+  "commit": "a0f26970abb7b3400a59bfad2322423cbba0d0e9",
+  "at": "2026-12-23T14:44Z",
+  "status": {
+    "behavior": "verified",
+    "bit_reproducibility": "open"
+  },
+  "toolchain": "rustc 1.100.1 (rust-toolchain.toml); node 22",
+  "licenses": "cargo deny check licenses: pass",
+  "hosts": {
+    "ubuntu-latest": {
+      "native_tests": "52/52",
+      "wasm_tests": "58/58",
+      "golden_vectors": "deterministic",
+      "tsc_strict": "pass",
+      "wasm": {
+        "bytes": 365391,
+        "sha256": "6a207996ca9797c0aa46a6262af812840573d0fdae268ed65cf2fb27a9f9dcac"
+      },
+      "wasm_pinned_test": {
+        "bytes": 365552,
+        "sha256": "ee41f522829896afa25dcf57b67aa476d15c2c93bcfd59d72b7d6889a697199b"
+      }
+    },
+    "windows-latest": {
+      "native_tests": "52/52",
+      "wasm_tests": "58/58",
+      "golden_vectors": "deterministic",
+      "tsc_strict": "pass",
+      "wasm": {
+        "bytes": 365535,
+        "sha256": "bb668d4cae4883842f0ca6a36fc7816ccf3cbdae222fc49e5c6acc6f39111360"
+      },
+      "wasm_pinned_test": {
+        "bytes": 365680,
+        "sha256": "932dae5300b5b15c5486a6081a3a2fbab66e22340fbef8054436ab7306d1cf2e"
+      }
+    },
+    "local-aarch64": {
+      "wasm": {
+        "bytes": 365407,
+        "sha256": "2011b2d20cd1c4c748b5632e75b958ce6fa8abfaf8969c83875ad3927fcd09db"
+      },
+      "see": "0.2.6-local-build.json"
+    }
+  },
+  "note": "Same source, same tests passing, three different WASM hashes: behavior is verified, the bytes are not yet reproducible across hosts. Benchmarks are per-runner single runs and are not compared.",
+  "next": "0.3.0 trusted host (HUMAN://ROOT signed checkpoint kept outside the host), not another neuron"
+}
