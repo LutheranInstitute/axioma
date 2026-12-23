@@ -23,12 +23,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub const HOST_VERSION: &str = "0.3.0";
+pub const HOST_VERSION: &str = "0.3.1";
 pub const CHECKPOINT_SCHEMA: &str = "ae.checkpoint/0.1";
 pub const SNAPSHOT_SCHEMA: &str = "ae.host.snapshot/0.1";
 pub const RECEIPT_SCHEMA: &str = "ae.host.receipt/0.1";
 pub const MANIFEST_SCHEMA: &str = "ae.host.manifest/0.1";
 pub const LOCAL_SCHEMA: &str = "ae.host.local/0.1";
+pub const FRESHNESS_SCHEMA: &str = "ae.freshness/0.1";
 
 // ---------- small helpers ----------
 
@@ -94,6 +95,32 @@ pub fn human_seal(human: &SigningKey, c: Checkpoint) -> SignedCheckpoint {
     SignedCheckpoint { checkpoint: c, signature }
 }
 
+/// Freshness, established outside the host. The human's device, which keeps
+/// the latest checkpoint, signs which checkpoint is latest in answer to a
+/// random challenge the host has just generated. A replayed attestation names
+/// another challenge; an old checkpoint is not the latest.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Freshness {
+    pub schema: String,
+    pub root: String,
+    pub host: String,
+    pub challenge: String,
+    /// Hash of the checkpoint the human's device holds as its latest.
+    pub latest: String,
+    pub epoch: u64,
+    pub issued_at: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SignedFreshness { pub freshness: Freshness, pub signature: String }
+
+/// What the human's device does when a host asks "is this the latest?":
+/// it attests its own latest checkpoint, never the one the host presents.
+pub fn human_attest(human: &SigningKey, latest: &SignedCheckpoint, host: &str, challenge: &str, at: &str) -> SignedFreshness {
+    let f = Freshness { schema: FRESHNESS_SCHEMA.into(), root: key_hex(human), host: host.into(), challenge: challenge.into(),
+        latest: latest.hash(), epoch: latest.checkpoint.epoch, issued_at: at.into() };
+    SignedFreshness { signature: sign_hex(human, &f), freshness: f }
+}
+
 /// æ🔏 one evidence entry, host-signed and hash-chained.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Receipt {
@@ -154,6 +181,13 @@ pub enum HostError {
     ReplayDiverged(usize),
     NotAuthorized,
     LeaseExhausted { need: u64, left: u64 },
+    /// No attestation of freshness from outside the host.
+    FreshnessUnproven,
+    BadFreshness,
+    /// The attestation answers another challenge (replayed).
+    ChallengeMismatch,
+    /// The human's device holds a newer checkpoint than the one presented.
+    StaleCheckpoint { presented: u64, latest: u64 },
     Io(String),
 }
 impl From<Error> for HostError { fn from(e: Error) -> Self { HostError::Core(format!("{e:?}")) } }
@@ -173,6 +207,9 @@ pub struct Host {
     meter: Meter,
     lineage: Vec<Value>,
     authority: Option<SignedCheckpoint>,
+    challenge: Option<String>,
+    /// After a migration, the checkpoint names the writer's chain head.
+    foreign_head: Option<Option<String>>,
 }
 
 fn state_hash_of(cell: &Cell, seq: u64) -> String {
@@ -211,7 +248,7 @@ impl Host {
         let key = SigningKey::from_bytes(&hex::decode(seed_hex).unwrap().try_into().unwrap());
         let mut h = Host { key, root: root.into(), dir: dir.into(), cell, grant, opened_at: opened_at.into(),
             transitions: vec![], chain, evidence: vec![], meter: Meter { lease_fuel: 0, spent_in_lease: 0, spent_total: 0 },
-            lineage: vec![], authority: None };
+            lineage: vec![], authority: None, challenge: None, foreign_head: None };
         std::fs::create_dir_all(dir).map_err(|e| HostError::Io(e.to_string()))?;
         h.record("open", json!({"anchor": h.grant.hash(), "state_hash": h.state_hash()}))?;
         Ok(h)
@@ -240,10 +277,36 @@ impl Host {
         Ok(())
     }
 
-    /// Accept a human checkpoint for the current state; grants a fresh fuel lease.
-    pub fn authorize(&mut self, cp: SignedCheckpoint) -> Result<(), HostError> {
-        if let Err(e) = self.check_cp(&cp) { self.refuse("authorize", &e)?; return Err(e); }
-        if cp.checkpoint.chain_head != self.chain_head() { self.refuse("authorize", &HostError::ChainMismatch)?; return Err(HostError::ChainMismatch); }
+    /// A new random challenge. Freshness must answer this one, and it is used once.
+    pub fn challenge(&mut self) -> Result<String, HostError> {
+        let mut b = [0u8; 32];
+        getrandom::getrandom(&mut b).map_err(|e| HostError::Io(e.to_string()))?;
+        let c = hex::encode(b);
+        self.record("challenge", json!({"challenge": c}))?;
+        self.challenge = Some(c.clone());
+        Ok(c)
+    }
+
+    fn check_fresh(&self, cp: &SignedCheckpoint, fresh: Option<&SignedFreshness>) -> Result<(), HostError> {
+        let f = fresh.ok_or(HostError::FreshnessUnproven)?;
+        let x = &f.freshness;
+        if x.schema != FRESHNESS_SCHEMA || x.root != self.root || !verify(&self.root, x, &f.signature) { return Err(HostError::BadFreshness); }
+        match &self.challenge { Some(c) if *c == x.challenge => {}, _ => return Err(HostError::ChallengeMismatch) }
+        if x.host != self.key_hex() { return Err(HostError::BadFreshness); }
+        if x.latest != cp.hash() { return Err(HostError::StaleCheckpoint { presented: cp.checkpoint.epoch, latest: x.epoch }); }
+        Ok(())
+    }
+
+    /// Accept a human checkpoint for the current state, only with freshness
+    /// established outside this host; grants a fresh fuel lease.
+    pub fn authorize(&mut self, cp: SignedCheckpoint, fresh: Option<&SignedFreshness>) -> Result<(), HostError> {
+        let head_ok = match &self.foreign_head { Some(h) => cp.checkpoint.chain_head == *h, None => cp.checkpoint.chain_head == self.chain_head() };
+        let r = self.check_cp(&cp)
+            .and_then(|_| if head_ok { Ok(()) } else { Err(HostError::ChainMismatch) })
+            .and_then(|_| self.check_fresh(&cp, fresh));
+        self.challenge = None; // one answer per challenge, right or wrong
+        if let Err(e) = r { self.refuse("authorize", &e)?; return Err(e); }
+        self.record("freshness", json!({"latest": cp.hash(), "epoch": cp.checkpoint.epoch}))?;
         self.accept(cp)
     }
 
@@ -267,6 +330,7 @@ impl Host {
         self.meter.spent_total += r.witness.fuel_used;
         self.transitions.push(Transition { inputs, at: at.into() });
         self.chain.push(r.signed());
+        self.foreign_head = None;
         self.record("step", json!({"seq": self.seq(), "witness": r.witness_hash, "fuel_used": r.witness.fuel_used, "state_hash": self.state_hash()}))?;
         self.save_snapshot()?;
         Ok(r)
@@ -287,8 +351,8 @@ impl Host {
     }
 
     /// Restore from a snapshot (possibly written by another host) against the
-    /// human's independently retained checkpoint. Nothing executes unless every
-    /// check passes.
+    /// human's independently retained checkpoint. The host comes back loaded but
+    /// not authorized: it executes only after `authorize` with freshness.
     pub fn restore(dir: &Path, seed_hex: &str, root: &str, ss: &SignedSnapshot, cp: SignedCheckpoint) -> Result<Host, HostError> {
         let s = &ss.snapshot;
         if s.schema != SNAPSHOT_SCHEMA { return Err(HostError::BadSnapshotSchema); }
@@ -314,7 +378,7 @@ impl Host {
         }
         let mut h = Host { key, root: root.into(), dir: dir.into(), cell, grant: s.grant.clone(), opened_at: s.opened_at.clone(),
             transitions: s.transitions.clone(), chain, evidence: load_evidence(dir), meter: Meter { lease_fuel: 0, spent_in_lease: 0, spent_total: s.meter.spent_total },
-            lineage, authority: None };
+            lineage, authority: None, challenge: None, foreign_head: if migrating { Some(s.chain_head.clone()) } else { None } };
         if let Err(e) = h.check_cp(&cp) { h.refuse("restore", &e)?; return Err(e); }
         // the checkpoint names the chain the human saw: the writer's
         if cp.checkpoint.chain_head != s.chain_head { h.refuse("restore", &HostError::ChainMismatch)?; return Err(HostError::ChainMismatch); }
@@ -324,7 +388,7 @@ impl Host {
         } else {
             h.record("restore", json!({"seq": h.seq(), "state_hash": h.state_hash()}))?;
         }
-        h.accept(cp)?;
+        // Loaded, not authorized: execution waits for `authorize` with freshness.
         Ok(h)
     }
 

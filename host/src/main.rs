@@ -67,7 +67,11 @@ fn demo(work: &Path) -> i32 {
     p.check("host refuses to execute before HUMAN://ROOT signs a checkpoint", e == Some(HostError::NotAuthorized), json!(format!("{e:?}")));
     let cp0 = human_seal(&human(), a.draft(0, None, &a_pub, 2_000, "2026-12-23T09:02:00-06:00", "cp0"));
     write_json(&vault.join("checkpoint-0.json"), &cp0).unwrap();
-    p.check("human signs checkpoint 0 naming host A", a.authorize(cp0.clone()).is_ok(), json!({"checkpoint": cp0.hash()}));
+    let e = a.authorize(cp0.clone(), None).err();
+    p.check("a signed checkpoint without freshness is refused", e == Some(HostError::FreshnessUnproven), json!(format!("{e:?}")));
+    let ch = a.challenge().unwrap();
+    let f0 = human_attest(&human(), &cp0, &a_pub, &ch, "2026-12-23T09:02:30-06:00");
+    p.check("human signs checkpoint 0 naming host A; device attests it is the latest", a.authorize(cp0.clone(), Some(&f0)).is_ok(), json!({"checkpoint": cp0.hash()}));
 
     // 1–3 · three transitions on A
     let r1 = a.step(vec![
@@ -87,7 +91,9 @@ fn demo(work: &Path) -> i32 {
     // seal · the human keeps the latest checkpoint outside the host
     let cp1 = human_seal(&human(), a.draft(1, Some(cp0.hash()), &a_pub, 2_000, "2026-12-23T09:13:00-06:00", "cp1"));
     write_json(&vault.join("checkpoint-1.json"), &cp1).unwrap();
-    p.check("human seals checkpoint 1 at seq 3", a.authorize(cp1.clone()).is_ok(), json!({"seq": 3, "state_hash": a.state_hash(), "checkpoint": cp1.hash()}));
+    let ch = a.challenge().unwrap();
+    let f1 = human_attest(&human(), &cp1, &a_pub, &ch, "2026-12-23T09:13:30-06:00");
+    p.check("human seals checkpoint 1 at seq 3", a.authorize(cp1.clone(), Some(&f1)).is_ok(), json!({"seq": 3, "state_hash": a.state_hash(), "checkpoint": cp1.hash()}));
     let latest_a: SignedSnapshot = read_json(&a_dir.join("snapshot-3.json")).unwrap();
     let older: SignedSnapshot = read_json(&a_dir.join("snapshot-2.json")).unwrap();
     drop(a);
@@ -119,9 +125,16 @@ fn demo(work: &Path) -> i32 {
         issued_at: "2026-12-23T09:20:00-06:00".into(), nonce: "cp2-move-to-b".into(), ..cp1.checkpoint.clone() });
     write_json(&vault.join("checkpoint-2.json"), &cp2).unwrap();
     let mut b = match Host::restore(&b_dir, SEED_B, &root, &latest_a, cp2.clone()) {
-        Ok(h) => { p.check("B resumes against the retained checkpoint that names B", true, json!({"checkpoint": cp2.hash()})); h }
-        Err(e) => { p.check("B resumes against the retained checkpoint that names B", false, json!(format!("{e:?}"))); return finish(work, p) }
+        Ok(h) => h,
+        Err(e) => { p.check("B loads the snapshot against the retained checkpoint that names B", false, json!(format!("{e:?}"))); return finish(work, p) }
     };
+    let e = b.step(vec![Dendrite::Context { key: "x".into(), value: json!(1) }], "2026-12-23T09:20:30-06:00").err();
+    p.check("B loaded but not authorized: no step before freshness", e == Some(HostError::NotAuthorized), json!(format!("{e:?}")));
+    let e = b.authorize(cp2.clone(), Some(&f1)).err();
+    p.check("a replayed attestation is refused (answers another challenge)", e == Some(HostError::ChallengeMismatch), json!(format!("{e:?}")));
+    let ch = b.challenge().unwrap();
+    let f2 = human_attest(&human(), &cp2, &b_pub, &ch, "2026-12-23T09:20:45-06:00");
+    p.check("B resumes against the retained checkpoint that names B, freshness attested", b.authorize(cp2.clone(), Some(&f2)).is_ok(), json!({"checkpoint": cp2.hash()}));
     p.check("replayed state on B == state the human signed", b.state_hash() == cp2.checkpoint.state_hash, json!(b.state_hash()));
     p.check("intelligence migrated: memory intact on B", b.soma().memory.get("caso") == Some(&json!("Marta")) && b.soma().memory.contains_key("ficha"), json!(b.soma().memory.keys().collect::<Vec<_>>()));
     let r4 = b.step(vec![Dendrite::Context { key: "nota".into(), value: json!("continuado en B") }], "2026-12-23T09:21:00-06:00").unwrap();
@@ -134,6 +147,27 @@ fn demo(work: &Path) -> i32 {
     let a_ev: Vec<SignedReceipt> = std::fs::read_to_string(a_dir.join("evidence.jsonl")).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     p.check("æ🔏 evidence on A verifies and records its refusals", verify_evidence(&a_ev).is_ok() && a_ev.iter().filter(|r| r.receipt.kind == "refused").count() >= 3,
         json!({"entries": a_ev.len(), "refusals": a_ev.iter().filter(|r| r.receipt.kind == "refused").count()}));
+    // ADVERSARIAL · a brand-new host (A's key, wiped disk, no local record)
+    // is handed an old but correctly signed checkpoint and its matching snapshot.
+    let wiped = work.join("machine-a-wiped");
+    let mut w = Host::restore(&wiped, SEED_A, &root, &snap0, cp0.clone()).expect("old snapshot and old checkpoint are both authentic");
+    p.check("ADV: wiped host has no local record, so the old pair loads as authentic", true, json!({"seq": w.seq(), "epoch": 0}));
+    let e = w.authorize(cp0.clone(), None).err();
+    p.check("ADV: no execution without freshness from outside the host", e == Some(HostError::FreshnessUnproven), json!(format!("{e:?}")));
+    let _ = w.challenge().unwrap();
+    let e = w.authorize(cp0.clone(), Some(&f0)).err();
+    p.check("ADV: the old attestation for checkpoint 0 is a replay", e == Some(HostError::ChallengeMismatch), json!(format!("{e:?}")));
+    let ch = w.challenge().unwrap();
+    let fw = human_attest(&human(), &cp2, &a_pub, &ch, "2026-12-23T09:23:00-06:00");
+    let e = w.authorize(cp0.clone(), Some(&fw)).err();
+    p.check("ADV: the human's device attests epoch 2, so checkpoint 0 is stale", e == Some(HostError::StaleCheckpoint { presented: 0, latest: 2 }), json!(format!("{e:?}")));
+    let e = w.step(vec![Dendrite::Context { key: "fork".into(), value: json!(true) }], "2026-12-23T09:23:30-06:00").err();
+    p.check("ADV: the wiped host executed nothing", e == Some(HostError::NotAuthorized) && w.seq() == 0, json!(format!("{e:?}")));
+    let mut g = Host::genesis(&work.join("machine-a-genesis"), SEED_A, &root, grant(), "2026-12-23T09:00:00-06:00").unwrap();
+    let ch = g.challenge().unwrap();
+    let fg = human_attest(&human(), &cp2, &a_pub, &ch, "2026-12-23T09:24:00-06:00");
+    let e = g.authorize(cp0.clone(), Some(&fg)).err();
+    p.check("ADV: re-opening the grant on a new host with checkpoint 0 is stale too", e == Some(HostError::StaleCheckpoint { presented: 0, latest: 2 }), json!(format!("{e:?}")));
     let m = b.manifest();
     write_json(&b_dir.join("manifest.json"), &m).unwrap();
     p.check("æ:/// manifest is read-only and names the lineage", m["lineage"].as_array().map(|l| l.len()) == Some(1) && m["capabilities"]["mcp"] == "not wired", json!(m["uri"]));

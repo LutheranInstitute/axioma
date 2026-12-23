@@ -15,10 +15,11 @@ dependencies = [
 
 [[package]]
 name = "axioma-host"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "axioma-core",
  "ed25519-dalek",
+ "getrandom",
  "hex",
  "serde",
  "serde_json",
