@@ -23,8 +23,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub const HOST_VERSION: &str = "0.3.1";
-pub const CHECKPOINT_SCHEMA: &str = "ae.checkpoint/0.1";
+pub const HOST_VERSION: &str = "0.3.2";
+pub const CHECKPOINT_SCHEMA: &str = "ae.checkpoint/0.2";
+/// Freshness modes the human chooses per checkpoint.
+pub const ON_ACCEPT: &str = "on_accept";
+pub const EVERY_STEP: &str = "every_step";
 pub const SNAPSHOT_SCHEMA: &str = "ae.host.snapshot/0.1";
 pub const RECEIPT_SCHEMA: &str = "ae.host.receipt/0.1";
 pub const MANIFEST_SCHEMA: &str = "ae.host.manifest/0.1";
@@ -81,6 +84,13 @@ pub struct Checkpoint {
     pub evidence_head: Option<String>,
     /// æ⛽️ fuel this host may spend before it needs a new checkpoint.
     pub lease_fuel: u64,
+    /// The guarantee the human chose for this checkpoint:
+    /// - "on_accept": freshness is proven when the checkpoint is accepted; the
+    ///   host may then spend at most `lease_fuel` without reaching the human's
+    ///   device (bounded lease, works offline).
+    /// - "every_step": every step needs a fresh attestation; the moment the
+    ///   human's device holds a newer checkpoint, the host stops (online only).
+    pub freshness: String,
     pub issued_at: String,
     pub nonce: String,
 }
@@ -119,6 +129,31 @@ pub fn human_attest(human: &SigningKey, latest: &SignedCheckpoint, host: &str, c
     let f = Freshness { schema: FRESHNESS_SCHEMA.into(), root: key_hex(human), host: host.into(), challenge: challenge.into(),
         latest: latest.hash(), epoch: latest.checkpoint.epoch, issued_at: at.into() };
     SignedFreshness { signature: sign_hex(human, &f), freshness: f }
+}
+
+/// The human's device: keeps the latest checkpoint, attests it, and seals only
+/// drafts that extend it, reported by the host it names.
+pub struct HumanDevice { key: SigningKey, latest: Option<SignedCheckpoint> }
+impl HumanDevice {
+    pub fn new(key: SigningKey) -> Self { HumanDevice { key, latest: None } }
+    pub fn latest(&self) -> Option<&SignedCheckpoint> { self.latest.as_ref() }
+    /// Seal a draft. Genesis (epoch 0) needs no predecessor; every later seal
+    /// must name the latest as prev, the next epoch, and come from the host the
+    /// latest names, or from that host's state when the human moves it.
+    pub fn seal(&mut self, d: Checkpoint, reported_by: &str) -> Result<SignedCheckpoint, HostError> {
+        if let Some(l) = &self.latest {
+            if d.prev.as_deref() != Some(l.hash().as_str()) { return Err(HostError::SealRefused("does not extend the latest checkpoint".into())); }
+            if d.epoch != l.checkpoint.epoch + 1 { return Err(HostError::SealRefused("epoch is not next".into())); }
+            if reported_by != l.checkpoint.host { return Err(HostError::SealRefused("reported by a host the latest checkpoint does not name".into())); }
+        } else if d.epoch != 0 || d.prev.is_some() { return Err(HostError::SealRefused("first seal must be epoch 0".into())); }
+        if d.freshness != ON_ACCEPT && d.freshness != EVERY_STEP { return Err(HostError::SealRefused("unknown freshness mode".into())); }
+        let s = human_seal(&self.key, d);
+        self.latest = Some(s.clone());
+        Ok(s)
+    }
+    pub fn attest(&self, host: &str, challenge: &str, at: &str) -> Option<SignedFreshness> {
+        self.latest.as_ref().map(|l| human_attest(&self.key, l, host, challenge, at))
+    }
 }
 
 /// æ🔏 one evidence entry, host-signed and hash-chained.
@@ -188,6 +223,8 @@ pub enum HostError {
     ChallengeMismatch,
     /// The human's device holds a newer checkpoint than the one presented.
     StaleCheckpoint { presented: u64, latest: u64 },
+    /// The human's device refuses to seal a draft that does not extend its latest.
+    SealRefused(String),
     Io(String),
 }
 impl From<Error> for HostError { fn from(e: Error) -> Self { HostError::Core(format!("{e:?}")) } }
@@ -258,12 +295,12 @@ impl Host {
     pub fn draft(&self, epoch: u64, prev: Option<String>, host: &str, lease_fuel: u64, issued_at: &str, nonce: &str) -> Checkpoint {
         Checkpoint { schema: CHECKPOINT_SCHEMA.into(), root: self.root.clone(), epoch, prev, host: host.into(),
             anchor: self.grant.hash(), seq: self.seq(), state_hash: self.state_hash(), chain_head: self.chain_head(),
-            evidence_head: self.evidence_head(), lease_fuel, issued_at: issued_at.into(), nonce: nonce.into() }
+            evidence_head: self.evidence_head(), lease_fuel, freshness: ON_ACCEPT.into(), issued_at: issued_at.into(), nonce: nonce.into() }
     }
 
     fn check_cp(&self, cp: &SignedCheckpoint) -> Result<(), HostError> {
         let c = &cp.checkpoint;
-        if c.schema != CHECKPOINT_SCHEMA { return Err(HostError::BadCheckpointSchema); }
+        if c.schema != CHECKPOINT_SCHEMA || (c.freshness != ON_ACCEPT && c.freshness != EVERY_STEP) { return Err(HostError::BadCheckpointSchema); }
         if c.root != self.root { return Err(HostError::WrongRoot); }
         if !verify(&self.root, c, &cp.signature) { return Err(HostError::BadCheckpointSignature); }
         if c.host != self.key_hex() { return Err(HostError::NotAuthorizedHost); }
@@ -319,9 +356,31 @@ impl Host {
         Ok(())
     }
 
-    /// One transition. æ⛽️ refuses before the core spends; æ🔏 records after.
+    /// The freshness mode of the checkpoint this host runs under, if any.
+    pub fn mode(&self) -> Option<&str> { self.authority.as_ref().map(|c| c.checkpoint.freshness.as_str()) }
+
+    /// One transition under an "on_accept" checkpoint (bounded lease).
     pub fn step(&mut self, inputs: Vec<Dendrite>, at: &str) -> Result<StepResult, HostError> {
-        if self.authority.is_none() { self.refuse("step", &HostError::NotAuthorized)?; return Err(HostError::NotAuthorized); }
+        self.step_attested(inputs, at, None)
+    }
+
+    /// One transition. Under "every_step" it needs a fresh attestation that the
+    /// checkpoint it runs under is still the latest; if the human's device holds
+    /// a newer one, the host drops its authority and stops. æ⛽️ refuses before
+    /// the core spends; æ🔏 records after.
+    pub fn step_attested(&mut self, inputs: Vec<Dendrite>, at: &str, fresh: Option<&SignedFreshness>) -> Result<StepResult, HostError> {
+        let Some(cp) = self.authority.clone() else { self.refuse("step", &HostError::NotAuthorized)?; return Err(HostError::NotAuthorized) };
+        if cp.checkpoint.freshness == EVERY_STEP {
+            let r = self.check_fresh(&cp, fresh);
+            self.challenge = None;
+            if let Err(e) = r {
+                if matches!(e, HostError::StaleCheckpoint { .. }) {
+                    self.authority = None;
+                    self.record("authority_dropped", json!({"checkpoint": cp.hash(), "reason": format!("{e:?}")}))?;
+                } else { self.refuse("step", &e)?; }
+                return Err(e);
+            }
+        }
         let need = step_cost(&inputs);
         let left = self.meter.lease_fuel - self.meter.spent_in_lease;
         if need > left { let e = HostError::LeaseExhausted { need, left }; self.refuse("step", &e)?; return Err(e); }

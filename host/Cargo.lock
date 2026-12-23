@@ -15,7 +15,7 @@ dependencies = [
 
 [[package]]
 name = "axioma-host"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axioma-core",
  "ed25519-dalek",

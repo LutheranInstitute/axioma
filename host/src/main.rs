@@ -168,10 +168,73 @@ fn demo(work: &Path) -> i32 {
     let fg = human_attest(&human(), &cp2, &a_pub, &ch, "2026-12-23T09:24:00-06:00");
     let e = g.authorize(cp0.clone(), Some(&fg)).err();
     p.check("ADV: re-opening the grant on a new host with checkpoint 0 is stale too", e == Some(HostError::StaleCheckpoint { presented: 0, latest: 2 }), json!(format!("{e:?}")));
+    concurrent(work, ON_ACCEPT, &mut p);
+    concurrent(work, EVERY_STEP, &mut p);
     let m = b.manifest();
     write_json(&b_dir.join("manifest.json"), &m).unwrap();
     p.check("æ:/// manifest is read-only and names the lineage", m["lineage"].as_array().map(|l| l.len()) == Some(1) && m["capabilities"]["mcp"] == "not wired", json!(m["uri"]));
     finish(work, p)
+}
+
+/// A is still running when the human moves authority to B. What A may do next
+/// is the guarantee the human chose in the checkpoint A runs under.
+fn concurrent(work: &Path, mode: &str, p: &mut Proof) {
+    let dir = work.join(format!("concurrent-{mode}"));
+    let root = key_hex(&human());
+    let (a_pub, b_pub) = (seed_pub(SEED_A), seed_pub(SEED_B));
+    let mut dev = HumanDevice::new(human());
+    let ctx = |k: &str| vec![Dendrite::Context { key: k.into(), value: json!(k) }];
+    let tag = if mode == EVERY_STEP { "EVERY_STEP" } else { "LEASE" };
+
+    let mut a = Host::genesis(&dir.join("a"), SEED_A, &root, grant(), "2026-12-23T10:00:00-06:00").unwrap();
+    let d0 = Checkpoint { freshness: mode.into(), ..a.draft(0, None, &a_pub, 600, "2026-12-23T10:00:10-06:00", &format!("{mode}-0")) };
+    let c0 = dev.seal(d0, &a_pub).unwrap();
+    let ch = a.challenge().unwrap();
+    a.authorize(c0.clone(), dev.attest(&a_pub, &ch, "2026-12-23T10:00:20-06:00").as_ref()).unwrap();
+    let mut t = 0u32;
+    let mut next = |h: &mut Host, dev: &HumanDevice, k: &str, at: &str| -> Result<StepResult, HostError> {
+        t += 1;
+        if h.mode() == Some(EVERY_STEP) {
+            let ch = h.challenge()?;
+            let f = dev.attest(&h.key_hex(), &ch, at);
+            h.step_attested(ctx(k), at, f.as_ref())
+        } else { h.step(ctx(k), at) }
+    };
+    next(&mut a, &dev, "uno", "2026-12-23T10:01:00-06:00").unwrap();
+    next(&mut a, &dev, "dos", "2026-12-23T10:02:00-06:00").unwrap();
+    let handoff: SignedSnapshot = a.snapshot();
+    // The human moves authority to B while A keeps running.
+    let d1 = Checkpoint { host: b_pub.clone(), lease_fuel: 600, freshness: mode.into(), ..a.draft(1, Some(c0.hash()), &b_pub, 600, "2026-12-23T10:03:00-06:00", &format!("{mode}-1")) };
+    let c1 = dev.seal(d1, &a_pub).unwrap();
+    let mut b = Host::restore(&dir.join("b"), SEED_B, &root, &handoff, c1.clone()).unwrap();
+    let ch = b.challenge().unwrap();
+    b.authorize(c1.clone(), dev.attest(&b_pub, &ch, "2026-12-23T10:03:30-06:00").as_ref()).unwrap();
+    let rb = next(&mut b, &dev, "b-tres", "2026-12-23T10:04:00-06:00");
+    p.check(&format!("{tag}: B runs under the new checkpoint"), rb.is_ok() && b.seq() == 3, json!({"seq": b.seq()}));
+
+    let before = a.seq();
+    let left_at_handoff = a.meter().lease_fuel - a.meter().spent_in_lease;
+    let mut fork = 0; let mut last = None;
+    for i in 0..20 {
+        match next(&mut a, &dev, &format!("a-fork-{i}"), &format!("2026-12-23T10:{:02}:00-06:00", 5 + i)) { Ok(_) => fork += 1, Err(e) => { last = Some(e); break } }
+    }
+    let spent_after = a.meter().spent_in_lease - (a.meter().lease_fuel - left_at_handoff);
+    if mode == EVERY_STEP {
+        p.check("EVERY_STEP: A stops at its next step once the device holds B's checkpoint", fork == 0 && matches!(last, Some(HostError::StaleCheckpoint { presented: 0, latest: 1 })), json!(format!("{last:?}")));
+        let e = a.step(ctx("again"), "2026-12-23T10:30:00-06:00").err();
+        p.check("EVERY_STEP: A dropped its authority; nothing more runs", e == Some(HostError::NotAuthorized) && a.seq() == before && a.mode().is_none(), json!(format!("{e:?}")));
+    } else {
+        p.check("LEASE: A may keep computing offline after B's checkpoint", fork > 0, json!({"fork_steps": fork}));
+        p.check("LEASE: A's fork is bounded by the fuel left in its lease", matches!(last, Some(HostError::LeaseExhausted { .. })) && spent_after <= left_at_handoff,
+            json!({"fuel_left_at_handoff": left_at_handoff, "spent_after_handoff": spent_after, "stopped": format!("{last:?}")}));
+        let fd = a.draft(2, Some(c1.hash()), &a_pub, 600, "2026-12-23T10:40:00-06:00", "fork");
+        let e = dev.seal(fd, &a_pub).err();
+        p.check("LEASE: A's fork can never be sealed (the latest checkpoint names B)", matches!(e, Some(HostError::SealRefused(_))), json!(format!("{e:?}")));
+        let e = a.authorize(c1.clone(), None).err();
+        p.check("LEASE: A cannot take B's checkpoint", e == Some(HostError::NotAuthorizedHost), json!(format!("{e:?}")));
+    }
+    let bd = b.draft(2, Some(c1.hash()), &b_pub, 600, "2026-12-23T10:41:00-06:00", "b-next");
+    p.check(&format!("{tag}: the human's next seal extends B"), dev.seal(bd, &b_pub).is_ok(), json!({"epoch": 2}));
 }
 
 fn finish(work: &Path, p: Proof) -> i32 {
