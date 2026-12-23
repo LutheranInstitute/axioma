@@ -1,0 +1,163 @@
+//! axioma-host · reference host CLI.
+//!   axioma-host demo [workdir]               the 0.3.0 demonstration (TEST keys only)
+//!   axioma-host inspect <dir> [checkpoint]   read-only: verify a host directory, execute nothing
+
+use axioma_core::*;
+use axioma_host::*;
+use ed25519_dalek::{Signer, SigningKey};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+// Fixed, public TEST keys. Never use them for anything real.
+fn human() -> SigningKey { SigningKey::from_bytes(&[7u8; 32]) }
+fn registro() -> SigningKey { SigningKey::from_bytes(&[11u8; 32]) }
+const SEED_A: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+const SEED_B: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+
+fn seed_pub(seed: &str) -> String {
+    key_hex(&SigningKey::from_bytes(&hex::decode(seed).unwrap().try_into().unwrap()))
+}
+
+fn grant() -> SignedGrant {
+    let g = Grant {
+        schema: GRANT_SCHEMA.into(),
+        cell: "ae:sabe".into(),
+        specialty: "separar lo que sé de lo que hay que verificar".into(),
+        allow_tools: BTreeMap::from([("registro.consultar".to_string(), key_hex(&registro()))]),
+        fuel: 50_000,
+        issued_at: "2026-12-23T09:00:00-06:00".into(),
+        not_after: "2026-12-30T09:00:00-06:00".into(),
+        nonce: "axioma-host-demo-0.3.0".into(),
+    };
+    let s = human().sign(canonical(&g).as_bytes());
+    SignedGrant { grant: g, signature: hex::encode(s.to_bytes()) }
+}
+
+fn result(call_id: &str, value: Value) -> Dendrite {
+    let signature = hex::encode(registro().sign(result_message(call_id, &value).as_bytes()).to_bytes());
+    Dendrite::ToolResult { call_id: call_id.into(), value, signature }
+}
+
+struct Proof { checks: Vec<Value>, failed: usize }
+impl Proof {
+    fn check(&mut self, name: &str, ok: bool, detail: Value) {
+        println!("{} {name}", if ok { "ok  " } else { "FAIL" });
+        if !ok { self.failed += 1; }
+        self.checks.push(json!({"check": name, "ok": ok, "detail": detail}));
+    }
+}
+
+fn kinds(r: &StepResult) -> Vec<String> {
+    r.axon.iter().map(|a| serde_json::to_value(a).unwrap()["kind"].as_str().unwrap().to_string()).collect()
+}
+
+fn demo(work: &Path) -> i32 {
+    let _ = std::fs::remove_dir_all(work);
+    let (a_dir, b_dir, vault) = (work.join("machine-a"), work.join("machine-b"), work.join("human"));
+    std::fs::create_dir_all(&vault).unwrap();
+    let root = key_hex(&human());
+    let (a_pub, b_pub) = (seed_pub(SEED_A), seed_pub(SEED_B));
+    let mut p = Proof { checks: vec![], failed: 0 };
+    println!(">_ axioma-host {HOST_VERSION} · core {VERSION} · TEST keys only\n");
+
+    // 0 · genesis: host A opens the grant; it cannot execute yet.
+    let mut a = Host::genesis(&a_dir, SEED_A, &root, grant(), "2026-12-23T09:00:00-06:00").unwrap();
+    let e = a.step(vec![Dendrite::Context { key: "x".into(), value: json!(1) }], "2026-12-23T09:01:00-06:00").err();
+    p.check("host refuses to execute before HUMAN://ROOT signs a checkpoint", e == Some(HostError::NotAuthorized), json!(format!("{e:?}")));
+    let cp0 = human_seal(&human(), a.draft(0, None, &a_pub, 2_000, "2026-12-23T09:02:00-06:00", "cp0"));
+    write_json(&vault.join("checkpoint-0.json"), &cp0).unwrap();
+    p.check("human signs checkpoint 0 naming host A", a.authorize(cp0.clone()).is_ok(), json!({"checkpoint": cp0.hash()}));
+
+    // 1–3 · three transitions on A
+    let r1 = a.step(vec![
+        Dendrite::Context { key: "caso".into(), value: json!("Marta") },
+        Dendrite::ProposeTool { tool: "registro.consultar".into(), args: json!({"finca": 1}) },
+        Dendrite::ProposeTool { tool: "banco.pagar".into(), args: json!({"monto": 5000}) },
+    ], "2026-12-23T09:10:00-06:00").unwrap();
+    let call_id = r1.axon.iter().find_map(|x| if let Axon::Authorized { call_id, .. } = x { Some(call_id.clone()) } else { None }).unwrap();
+    p.check("transition 1: registro authorized, banco.pagar goes to the human", kinds(&r1) == ["proposed", "authorized", "proposed", "request_human"], json!(kinds(&r1)));
+    let r2 = a.step(vec![result(&call_id, json!({"dueño": "don Ernesto", "deudas": "por verificar"}))], "2026-12-23T09:11:00-06:00").unwrap();
+    p.check("transition 2: executor-signed result observed", kinds(&r2) == ["observed"], json!(kinds(&r2)));
+    let r3 = a.step(vec![Dendrite::Context { key: "ficha".into(), value: json!("lo que sé / lo que hay que verificar") }], "2026-12-23T09:12:00-06:00").unwrap();
+    p.check("transition 3: context written", r3.witness.n == 2 && a.seq() == 3, json!({"seq": a.seq()}));
+    p.check("æ⛽️ meter matches the witnesses", a.meter().spent_total == r1.witness.fuel_used + r2.witness.fuel_used + r3.witness.fuel_used,
+        json!(a.meter()));
+
+    // seal · the human keeps the latest checkpoint outside the host
+    let cp1 = human_seal(&human(), a.draft(1, Some(cp0.hash()), &a_pub, 2_000, "2026-12-23T09:13:00-06:00", "cp1"));
+    write_json(&vault.join("checkpoint-1.json"), &cp1).unwrap();
+    p.check("human seals checkpoint 1 at seq 3", a.authorize(cp1.clone()).is_ok(), json!({"seq": 3, "state_hash": a.state_hash(), "checkpoint": cp1.hash()}));
+    let latest_a: SignedSnapshot = read_json(&a_dir.join("snapshot-3.json")).unwrap();
+    let older: SignedSnapshot = read_json(&a_dir.join("snapshot-2.json")).unwrap();
+    drop(a);
+
+    // rollback · an older, correctly signed snapshot must be refused
+    let sig_ok = { let s = &older.snapshot; Host::restore(&work.join("scratch"), SEED_A, &root, &older,
+        human_seal(&human(), Checkpoint { seq: s.seq, state_hash: s.state_hash.clone(), chain_head: s.chain_head.clone(), ..cp1.checkpoint.clone() })).is_ok() };
+    let _ = std::fs::remove_dir_all(work.join("scratch"));
+    p.check("snapshot 2 is authentic (it would load if a human had signed it)", sig_ok, json!({"seq": 2}));
+    let e = Host::restore(&a_dir, SEED_A, &root, &older, cp1.clone()).err();
+    p.check("ROLLBACK REFUSED: older valid snapshot vs retained checkpoint", matches!(e, Some(HostError::SnapshotBehindCheckpoint { snapshot: 2, checkpoint: 3 })), json!(format!("{e:?}")));
+    let snap0: SignedSnapshot = Host::genesis(&work.join("scratch"), SEED_A, &root, grant(), "2026-12-23T09:00:00-06:00").unwrap().snapshot();
+    let _ = std::fs::remove_dir_all(work.join("scratch"));
+    let e = Host::restore(&a_dir, SEED_A, &root, &snap0, cp0.clone()).err();
+    p.check("ROLLBACK REFUSED: older checkpoint + matching older snapshot (local epoch)", matches!(e, Some(HostError::CheckpointRolledBack { presented: 0, seen: 1 })), json!(format!("{e:?}")));
+    let mut tampered = latest_a.clone(); tampered.snapshot.transitions[2].inputs = vec![Dendrite::Context { key: "ficha".into(), value: json!("otra cosa") }];
+    let e = Host::restore(&a_dir, SEED_A, &root, &tampered, cp1.clone()).err();
+    p.check("tampered snapshot refused", e == Some(HostError::BadSnapshotSignature), json!(format!("{e:?}")));
+
+    // migration · the latest state moves to machine B
+    std::fs::create_dir_all(&b_dir).unwrap();
+    write_json(&b_dir.join("incoming-snapshot-3.json"), &latest_a).unwrap();
+    let e = Host::restore(&b_dir, SEED_B, &root, &latest_a, cp1.clone()).err();
+    p.check("AUTHORITY NOT INHERITED: B refuses A's checkpoint", e == Some(HostError::NotAuthorizedHost), json!(format!("{e:?}")));
+    let mut forged = cp1.clone(); forged.checkpoint.host = b_pub.clone();
+    let e = Host::restore(&b_dir, SEED_B, &root, &latest_a, forged).err();
+    p.check("B refuses a checkpoint edited to name B", e == Some(HostError::BadCheckpointSignature), json!(format!("{e:?}")));
+    let cp2 = human_seal(&human(), Checkpoint { epoch: 2, prev: Some(cp1.hash()), host: b_pub.clone(), lease_fuel: 1_000,
+        issued_at: "2026-12-23T09:20:00-06:00".into(), nonce: "cp2-move-to-b".into(), ..cp1.checkpoint.clone() });
+    write_json(&vault.join("checkpoint-2.json"), &cp2).unwrap();
+    let mut b = match Host::restore(&b_dir, SEED_B, &root, &latest_a, cp2.clone()) {
+        Ok(h) => { p.check("B resumes against the retained checkpoint that names B", true, json!({"checkpoint": cp2.hash()})); h }
+        Err(e) => { p.check("B resumes against the retained checkpoint that names B", false, json!(format!("{e:?}"))); return finish(work, p) }
+    };
+    p.check("replayed state on B == state the human signed", b.state_hash() == cp2.checkpoint.state_hash, json!(b.state_hash()));
+    p.check("intelligence migrated: memory intact on B", b.soma().memory.get("caso") == Some(&json!("Marta")) && b.soma().memory.contains_key("ficha"), json!(b.soma().memory.keys().collect::<Vec<_>>()));
+    let r4 = b.step(vec![Dendrite::Context { key: "nota".into(), value: json!("continuado en B") }], "2026-12-23T09:21:00-06:00").unwrap();
+    p.check("transition 4 executes on B", b.seq() == 4 && r4.witness.runtime == b_pub, json!({"seq": b.seq(), "witness": r4.witness_hash}));
+    let e = b.step(vec![Dendrite::Context { key: "big".into(), value: json!("x".repeat(1_200)) }], "2026-12-23T09:22:00-06:00").err();
+    p.check("æ⛽️ lease refuses a step it cannot pay for", matches!(e, Some(HostError::LeaseExhausted { .. })), json!(format!("{e:?}")));
+    let e = Host::restore(&work.join("machine-a-again"), SEED_A, &root, &latest_a, cp2.clone()).err();
+    p.check("A refuses the latest checkpoint (it names B)", e == Some(HostError::NotAuthorizedHost), json!(format!("{e:?}")));
+    p.check("æ🔏 evidence on B verifies (signed, chained)", verify_evidence(b.evidence()).is_ok(), json!({"entries": b.evidence().len(), "head": b.evidence_head()}));
+    let a_ev: Vec<SignedReceipt> = std::fs::read_to_string(a_dir.join("evidence.jsonl")).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    p.check("æ🔏 evidence on A verifies and records its refusals", verify_evidence(&a_ev).is_ok() && a_ev.iter().filter(|r| r.receipt.kind == "refused").count() >= 3,
+        json!({"entries": a_ev.len(), "refusals": a_ev.iter().filter(|r| r.receipt.kind == "refused").count()}));
+    let m = b.manifest();
+    write_json(&b_dir.join("manifest.json"), &m).unwrap();
+    p.check("æ:/// manifest is read-only and names the lineage", m["lineage"].as_array().map(|l| l.len()) == Some(1) && m["capabilities"]["mcp"] == "not wired", json!(m["uri"]));
+    finish(work, p)
+}
+
+fn finish(work: &Path, p: Proof) -> i32 {
+    let total = p.checks.len();
+    let r = json!({"schema": "ae.host.demo/0.1", "version": HOST_VERSION, "core": VERSION, "keys": "fixed public TEST keys",
+        "passed": total - p.failed, "failed": p.failed, "checks": p.checks,
+        "principle": "Intelligence can migrate; human authority cannot be inherited."});
+    write_json(&work.join("demo-receipt.json"), &r).unwrap();
+    println!("\n{} passed, {} failed", total - p.failed, p.failed);
+    if p.failed > 0 { 1 } else { 0 }
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    match a.get(1).map(|s| s.as_str()) {
+        Some("demo") => std::process::exit(demo(&PathBuf::from(a.get(2).cloned().unwrap_or("axioma-host-demo".into())))),
+        Some("inspect") if a.len() >= 3 => {
+            let cp: Option<SignedCheckpoint> = a.get(3).and_then(|p| read_json(Path::new(p)).ok());
+            println!("{}", serde_json::to_string_pretty(&inspect(Path::new(&a[2]), cp.as_ref())).unwrap());
+        }
+        _ => { eprintln!("usage: axioma-host demo [workdir] | axioma-host inspect <dir> [checkpoint.json]"); std::process::exit(2) }
+    }
+}
