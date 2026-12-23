@@ -71,3 +71,45 @@ jobs:
             wasm/*.wasm
             native.log
             wasm.log
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: host
+    steps:
+      - uses: actions/checkout@v4
+      - name: core unchanged (sha256 of the frozen 0.2.6 sources)
+        working-directory: .
+        run: |
+          echo "be474158661e208bf8154a80c9ce31e6b8c97c899dc9db716631a77b0c1b4332  src/lib.rs" | sha256sum -c
+          echo "ce0fe1d59a5e4d28ff37892632ffbd012a89f1922f6e1e77bf19e6bb6cc07ebc  src/tissue.rs" | sha256sum -c
+      - name: host tests
+        run: cargo test --release --locked 2>&1 | tee host-tests.log
+      - name: 0.3.0 demonstration (TEST keys)
+        run: cargo run --release --locked -- demo demo 2>&1 | tee demo.log
+      - name: read-only inspect of machine B
+        run: cargo run --release --locked -- inspect demo/machine-b demo/human/checkpoint-2.json > demo/inspect-machine-b.json
+      - name: results
+        if: always()
+        run: |
+          {
+            echo "## axioma-host 0.3.0 · ${{ matrix.os }}"
+            echo "- host tests: \`$(grep -E '^test result:' host-tests.log | awk '{p+=$4; f+=$6} END {print p" passed, "f" failed"}')\`"
+            echo "- demonstration: \`$(tail -n 1 demo.log)\`"
+            echo '```'
+            grep -E '^(ok|FAIL)' demo.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axioma-host-${{ matrix.os }}
+          path: |
+            host/demo
+            host/demo.log
+            host/host-tests.log

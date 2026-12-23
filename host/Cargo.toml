@@ -1,0 +1,23 @@
+[package]
+name = "axioma-host"
+version = "0.3.2"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/LutheranInstitute/axioma"
+rust-version = "1.100.1"
+description = "Axioma 0.3.0 · The Sovereign Host: reference host around the frozen axioma-core 0.2.6. Research prototype."
+
+[dependencies]
+axioma-core = { path = ".." }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+getrandom = "0.2"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+
+[[bin]]
+name = "axioma-host"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"

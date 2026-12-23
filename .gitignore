@@ -1,2 +1,4 @@
 /target
 wasm/*.wasm
+/host/target
+/host/demo
