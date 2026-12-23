@@ -1,4 +1,4 @@
-# Axioma 0.3.2 · The Sovereign Host + freshness + chosen guarantee (proposed, on branch)
+# Axioma 0.3.2 · The Sovereign Host + freshness + chosen guarantee (research prerelease)
 
 A reference host in Rust around the **frozen axioma-core 0.2.6**. The core is not modified: `src/lib.rs` and `src/tissue.rs` keep the sha256 in `receipts/0.2.6-local-build.json`.
 
@@ -28,9 +28,11 @@ A snapshot behind the checkpoint is a rollback; one ahead of it holds transition
 | Mode | What an already-authorized host may do after the human moves authority elsewhere | Needs |
 |---|---|---|
 | `on_accept` (bounded lease) | Keep computing **without reaching the human's device**, until its `lease_fuel` is spent. Those transitions are witnessed but **never sealable**: the human's device seals only drafts that extend its latest checkpoint and come from the host it names. | Device reachable at accept time only. Works offline. |
-| `every_step` (stop immediately) | Nothing. Every step needs a fresh attestation; the first attestation that names a newer checkpoint makes the host **drop its authority** (`authority_dropped` receipt). | Device reachable on every step. No offline work. |
+| `every_step` (stop at the next step) | At most **one** previously authorized step already in flight (see below), then nothing. Every step needs a fresh attestation; the first attestation that names a newer checkpoint makes the host **drop its authority** (`authority_dropped` receipt). | Device reachable on every step. No offline work. |
 
 Default (Yael, 2026-12-23): a grant that can reach tools drafts `every_step`; pure computation may run `on_accept`. The human can still choose either per checkpoint (`default_mode`).
+
+**In-flight bound (review of c47d6cf, Yael, 2026-12-23).** Under `every_step`, a host can obtain a valid attestation just *before* authority moves and consume it just *after*. That is one previously authorized step, not a new authorization; the challenge is single-use, so the same attestation cannot run a second step, and the next fresh attestation makes the host drop its authority. Regression: `h6_every_step_in_flight_bound_is_one_step` and the two "in flight" demo checks. Closing this window entirely would need the device to sign the step itself (or a revocation the host must hear before committing); not built.
 
 Demonstrated in `concurrent-on_accept/` and `concurrent-every_step/`: A keeps running while B receives its checkpoint. Under the lease, A ran 6 more transitions (414 of the 482 fuel left at handoff) and stopped at `LeaseExhausted`; its fork was refused for sealing. Under every-step, A stopped at its next step with `StaleCheckpoint { presented: 0, latest: 1 }`. In both, the human's next seal extends B. A valid witness is evidence of computation, not a new human authorization.
 
@@ -38,7 +40,7 @@ Demonstrated in `concurrent-on_accept/` and `concurrent-every_step/`: A keeps ru
     cd host && cargo run --release -- demo ./demo
     cargo run --release -- inspect ./demo/machine-b ./demo/human/checkpoint-2.json
 
-42 checks, written to `demo/demo-receipt.json`: refuse to run before a checkpoint; three transitions on A; the human seals seq 3; **an older, correctly signed snapshot is refused**; an older checkpoint with its matching snapshot is refused; a tampered snapshot is refused; B refuses A's checkpoint and an edited one; the human signs a checkpoint naming B; **B replays, matches the signed state and resumes**; transition 4 runs on B; the lease refuses an unpaid step; A refuses the latest checkpoint; both evidence logs verify. `cargo test` adds determinism (verdicts and states; challenges are random by design), evidence-tamper, read-only-inspect and the brand-new-host test `h5`.
+44 checks, written to `demo/demo-receipt.json`: refuse to run before a checkpoint; three transitions on A; the human seals seq 3; **an older, correctly signed snapshot is refused**; an older checkpoint with its matching snapshot is refused; a tampered snapshot is refused; B refuses A's checkpoint and an edited one; the human signs a checkpoint naming B; **B replays, matches the signed state and resumes**; transition 4 runs on B; the lease refuses an unpaid step; A refuses the latest checkpoint; both evidence logs verify. `cargo test` adds determinism (verdicts and states; challenges are random by design), evidence-tamper, read-only-inspect and the brand-new-host test `h5`.
 
 ## Honest limits
 - 0.3.0 failed the trust-boundary test: a wiped machine with A's key and no local record accepted checkpoint 0 and executed (reproduced 2026-12-23). 0.3.1 refuses it (`h5`, and the ADV checks in the demo).

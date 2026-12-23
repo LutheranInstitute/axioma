@@ -371,6 +371,10 @@ impl Host {
         self.step_attested(inputs, at, None)
     }
 
+    /// In flight: an attestation fetched just before authority moves can still be
+    /// consumed once afterwards (one previously authorized step); the challenge
+    /// is single-use, so never twice. See README "In-flight bound".
+    ///
     /// One transition. Under "every_step" it needs a fresh attestation that the
     /// checkpoint it runs under is still the latest; if the human's device holds
     /// a newer one, the host drops its authority and stops. æ⛽️ refuses before

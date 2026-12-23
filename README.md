@@ -18,8 +18,8 @@ Each run writes the counts, the runner's rustc, and the size and sha256 of the W
 
 Independent audit of 0.2.6 (2026-12-23): 58/58 WASM tests executed on the auditor's machine; native tests were reported, not executed there. CI is what closes that gap.
 
-## Next: 0.3.0 · the trusted host (proposed, not built)
-HUMAN://ROOT signs a checkpoint binding the sequence number, state hash and receipt-chain head; the latest trusted checkpoint lives outside the executing host, because a signature alone cannot stop replay of an older signed state. A TPM counter may reinforce local rollback resistance, but the machine must stay replaceable. First acceptance test: restore an older, correctly signed snapshot; the host must refuse to execute.
+## 0.3.2 · the Sovereign Host (research prerelease, `host/`)
+A reference host around the frozen core: `æ⛽️://` lease meter, `æ🔏://` signed evidence, `HUMAN://ROOT` checkpoints naming one host, freshness proven outside the host, and a guarantee the human chooses per checkpoint (`on_accept` bounded lease or `every_step`, with at most one in-flight step). The core above is unchanged. TEST keys only; MCP and tool execution are not wired. Details, demo and limits: `host/README.md`.
 
 ## Design
 

@@ -204,6 +204,11 @@ fn concurrent(work: &Path, mode: &str, p: &mut Proof) {
     };
     next(&mut a, &dev, "uno", "2026-12-23T10:01:00-06:00").unwrap();
     next(&mut a, &dev, "dos", "2026-12-23T10:02:00-06:00").unwrap();
+    // In flight: under every_step, A asks for freshness just BEFORE the handoff.
+    let pre = if mode == EVERY_STEP {
+        let ch = a.challenge().unwrap();
+        dev.attest(&a_pub, &ch, "2026-12-23T10:02:30-06:00")
+    } else { None };
     let handoff: SignedSnapshot = a.snapshot();
     // The human moves authority to B while A keeps running.
     let d1 = Checkpoint { host: b_pub.clone(), lease_fuel: 600, freshness: mode.into(), ..a.draft(1, Some(c0.hash()), &b_pub, 600, "2026-12-23T10:03:00-06:00", &format!("{mode}-1")) };
@@ -214,6 +219,14 @@ fn concurrent(work: &Path, mode: &str, p: &mut Proof) {
     let rb = next(&mut b, &dev, "b-tres", "2026-12-23T10:04:00-06:00");
     p.check(&format!("{tag}: B runs under the new checkpoint"), rb.is_ok() && b.seq() == 3, json!({"seq": b.seq()}));
 
+    if mode == EVERY_STEP {
+        let s0 = a.seq();
+        let r = a.step_attested(ctx("en-vuelo"), "2026-12-23T10:04:30-06:00", pre.as_ref());
+        p.check("EVERY_STEP (in flight): an attestation obtained just before the handoff still lets exactly one step run",
+            r.is_ok() && a.seq() == s0 + 1, json!({"seq": a.seq(), "note": "one previously authorized step may complete after authority moves"}));
+        let e = a.step_attested(ctx("otra-vez"), "2026-12-23T10:04:45-06:00", pre.as_ref()).err();
+        p.check("EVERY_STEP (in flight): the same attestation cannot be reused for a second step", e == Some(HostError::ChallengeMismatch) && a.seq() == s0 + 1, json!(format!("{e:?}")));
+    }
     let before = a.seq();
     let left_at_handoff = a.meter().lease_fuel - a.meter().spent_in_lease;
     let mut fork = 0; let mut last = None;

@@ -13,7 +13,7 @@ fn h1_demo_passes_every_check() {
     let (code, r) = run_demo(dir.to_str().unwrap());
     assert_eq!(code, 0, "{r:#}");
     assert_eq!(r["failed"], 0);
-    assert_eq!(r["passed"], 42);
+    assert_eq!(r["passed"], 44);
 }
 
 #[test]
@@ -74,4 +74,42 @@ fn h5_brand_new_host_with_old_checkpoint_does_not_execute() {
     let e = h.step(vec![Dendrite::Context { key: "fork".into(), value: serde_json::json!(true) }], "2026-12-23T09:40:00-06:00").err();
     assert_eq!(e, Some(HostError::NotAuthorized));
     assert_eq!(h.seq(), 0);
+}
+
+/// Yael's review of c47d6cf: under every_step, a host can obtain a valid
+/// attestation just before authority moves and consume it afterwards. The
+/// bound is exactly one previously authorized step; the challenge is single-use.
+#[test]
+fn h6_every_step_in_flight_bound_is_one_step() {
+    use axioma_core::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    let human = SigningKey::from_bytes(&[7u8; 32]);
+    let g = Grant { schema: GRANT_SCHEMA.into(), cell: "ae:h6".into(), specialty: "h6".into(),
+        allow_tools: Default::default(), fuel: 10_000, issued_at: "2026-12-23T10:00:00-06:00".into(),
+        not_after: "2026-12-30T10:00:00-06:00".into(), nonce: "h6".into() };
+    let sg = SignedGrant { signature: hex::encode(human.sign(canonical(&g).as_bytes()).to_bytes()), grant: g };
+    let (sa, sb) = ("a1".repeat(32), "b2".repeat(32));
+    let (a_pub, b_pub) = (key_hex(&SigningKey::from_bytes(&[0xa1; 32])), key_hex(&SigningKey::from_bytes(&[0xb2; 32])));
+    let root = key_hex(&human);
+    let dir = std::env::temp_dir().join("axioma-host-h6"); let _ = std::fs::remove_dir_all(&dir);
+    let ctx = |k: &str| vec![Dendrite::Context { key: k.into(), value: serde_json::json!(k) }];
+    let mut dev = HumanDevice::new(human.clone());
+    let mut a = Host::genesis(&dir.join("a"), &sa, &root, sg, "2026-12-23T10:00:00-06:00").unwrap();
+    let c0 = dev.seal(Checkpoint { freshness: EVERY_STEP.into(), ..a.draft(0, None, &a_pub, 1_000, "2026-12-23T10:00:10-06:00", "h6-0") }, &a_pub).unwrap();
+    let ch = a.challenge().unwrap();
+    a.authorize(c0.clone(), dev.attest(&a_pub, &ch, "2026-12-23T10:00:20-06:00").as_ref()).unwrap();
+    // A asks for freshness, then the human moves authority to B before A uses it.
+    let ch = a.challenge().unwrap();
+    let pre = dev.attest(&a_pub, &ch, "2026-12-23T10:01:00-06:00");
+    let snap = a.snapshot();
+    let c1 = dev.seal(Checkpoint { host: b_pub.clone(), freshness: EVERY_STEP.into(), ..a.draft(1, Some(c0.hash()), &b_pub, 1_000, "2026-12-23T10:01:30-06:00", "h6-1") }, &a_pub).unwrap();
+    let _b = Host::restore(&dir.join("b"), &sb, &root, &snap, c1).unwrap();
+    // exactly one in-flight step
+    assert!(a.step_attested(ctx("in-flight"), "2026-12-23T10:02:00-06:00", pre.as_ref()).is_ok());
+    assert_eq!(a.step_attested(ctx("again"), "2026-12-23T10:02:10-06:00", pre.as_ref()).err(), Some(HostError::ChallengeMismatch));
+    let ch = a.challenge().unwrap();
+    let now = dev.attest(&a_pub, &ch, "2026-12-23T10:02:20-06:00");
+    assert_eq!(a.step_attested(ctx("stale"), "2026-12-23T10:02:30-06:00", now.as_ref()).err(), Some(HostError::StaleCheckpoint { presented: 0, latest: 1 }));
+    assert_eq!(a.step(ctx("after"), "2026-12-23T10:02:40-06:00").err(), Some(HostError::NotAuthorized));
+    assert_eq!(a.seq(), 1);
 }
