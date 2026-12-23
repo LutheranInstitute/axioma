@@ -131,6 +131,13 @@ pub fn human_attest(human: &SigningKey, latest: &SignedCheckpoint, host: &str, c
     SignedFreshness { signature: sign_hex(human, &f), freshness: f }
 }
 
+/// Default guarantee (Yael, 2026-12-23): a grant that can reach tools, i.e.
+/// real effects, runs "every_step"; pure computation may run on a bounded
+/// "on_accept" lease. The human can still choose either in the checkpoint.
+pub fn default_mode(g: &Grant) -> &'static str {
+    if g.allow_tools.is_empty() { ON_ACCEPT } else { EVERY_STEP }
+}
+
 /// The human's device: keeps the latest checkpoint, attests it, and seals only
 /// drafts that extend it, reported by the host it names.
 pub struct HumanDevice { key: SigningKey, latest: Option<SignedCheckpoint> }
@@ -295,7 +302,7 @@ impl Host {
     pub fn draft(&self, epoch: u64, prev: Option<String>, host: &str, lease_fuel: u64, issued_at: &str, nonce: &str) -> Checkpoint {
         Checkpoint { schema: CHECKPOINT_SCHEMA.into(), root: self.root.clone(), epoch, prev, host: host.into(),
             anchor: self.grant.hash(), seq: self.seq(), state_hash: self.state_hash(), chain_head: self.chain_head(),
-            evidence_head: self.evidence_head(), lease_fuel, freshness: ON_ACCEPT.into(), issued_at: issued_at.into(), nonce: nonce.into() }
+            evidence_head: self.evidence_head(), lease_fuel, freshness: default_mode(&self.grant.grant).into(), issued_at: issued_at.into(), nonce: nonce.into() }
     }
 
     fn check_cp(&self, cp: &SignedCheckpoint) -> Result<(), HostError> {

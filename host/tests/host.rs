@@ -13,7 +13,7 @@ fn h1_demo_passes_every_check() {
     let (code, r) = run_demo(dir.to_str().unwrap());
     assert_eq!(code, 0, "{r:#}");
     assert_eq!(r["failed"], 0);
-    assert_eq!(r["passed"], 41);
+    assert_eq!(r["passed"], 42);
 }
 
 #[test]

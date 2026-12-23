@@ -65,7 +65,9 @@ fn demo(work: &Path) -> i32 {
     let mut a = Host::genesis(&a_dir, SEED_A, &root, grant(), "2026-12-23T09:00:00-06:00").unwrap();
     let e = a.step(vec![Dendrite::Context { key: "x".into(), value: json!(1) }], "2026-12-23T09:01:00-06:00").err();
     p.check("host refuses to execute before HUMAN://ROOT signs a checkpoint", e == Some(HostError::NotAuthorized), json!(format!("{e:?}")));
-    let cp0 = human_seal(&human(), a.draft(0, None, &a_pub, 2_000, "2026-12-23T09:02:00-06:00", "cp0"));
+    let cp0 = human_seal(&human(), Checkpoint { freshness: ON_ACCEPT.into(), ..a.draft(0, None, &a_pub, 2_000, "2026-12-23T09:02:00-06:00", "cp0") });
+    p.check("default guarantee: a grant that reaches tools drafts every_step (this demo chooses on_accept explicitly)",
+        a.draft(0, None, &a_pub, 1, "2026-12-23T09:02:00-06:00", "probe").freshness == EVERY_STEP && default_mode(&grant().grant) == EVERY_STEP, json!(EVERY_STEP));
     write_json(&vault.join("checkpoint-0.json"), &cp0).unwrap();
     let e = a.authorize(cp0.clone(), None).err();
     p.check("a signed checkpoint without freshness is refused", e == Some(HostError::FreshnessUnproven), json!(format!("{e:?}")));
@@ -89,7 +91,7 @@ fn demo(work: &Path) -> i32 {
         json!(a.meter()));
 
     // seal · the human keeps the latest checkpoint outside the host
-    let cp1 = human_seal(&human(), a.draft(1, Some(cp0.hash()), &a_pub, 2_000, "2026-12-23T09:13:00-06:00", "cp1"));
+    let cp1 = human_seal(&human(), Checkpoint { freshness: ON_ACCEPT.into(), ..a.draft(1, Some(cp0.hash()), &a_pub, 2_000, "2026-12-23T09:13:00-06:00", "cp1") });
     write_json(&vault.join("checkpoint-1.json"), &cp1).unwrap();
     let ch = a.challenge().unwrap();
     let f1 = human_attest(&human(), &cp1, &a_pub, &ch, "2026-12-23T09:13:30-06:00");
