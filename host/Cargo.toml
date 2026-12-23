@@ -5,6 +5,7 @@ edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/LutheranInstitute/axioma"
 rust-version = "1.100.1"
+default-run = "axioma-host"
 description = "Axioma 0.3.0 · The Sovereign Host: reference host around the frozen axioma-core 0.2.6. Research prototype."
 
 [dependencies]
