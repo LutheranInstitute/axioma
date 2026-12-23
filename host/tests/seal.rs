@@ -126,3 +126,54 @@ fn registration(challenge: &[u8], k: &SigningKey, origin: &str, rp: &str) -> Reg
     assert_eq!(s.enroll_finish(&registration(&ch, &k, ORIGIN, RP_ID), &ch, "my real iPhone", T + 1).err(), Some(SealError::NotTestCredential));
     assert!(s.state().credentials.is_empty());
 }
+
+#[test] fn s15_begin_refuses_anything_but_harmless_test() {
+    let (mut s, _) = store("s15"); let base = test_checkpoint(T);
+    let mut fuel = base.clone(); fuel.lease_fuel = 1;
+    let mut host = base.clone(); host.host = "ab".repeat(32);
+    let mut root = base.clone(); root.root = "HUMAN://ROOT".into();
+    let mut prev = base.clone(); prev.prev = Some("00".repeat(32));
+    for cp in [&fuel, &host, &root, &prev] {
+        assert_eq!(s.begin(cp, T, 300).err(), Some(SealError::NotTestCheckpoint));
+        assert_eq!(handle(&mut s, "POST", "/begin", &serde_json::to_string(cp).unwrap(), T).0, 403);
+    }
+    assert!(s.state().pending.is_empty());
+    assert_eq!(handle(&mut s, "POST", "/begin", &serde_json::to_string(&base).unwrap(), T).0, 200);
+}
+#[test] fn s16_two_simultaneous_submissions_store() {
+    use std::sync::{Arc, Barrier, Mutex};
+    for round in 0..50 {
+        let (mut s, _) = store(&format!("s16-{round}")); let cp = test_checkpoint(T);
+        let ap = s.begin(&cp, T, 300).unwrap(); let a = assert_for(&ap, 0, &key());
+        let s = Arc::new(Mutex::new(s)); let b = Arc::new(Barrier::new(2));
+        let hs: Vec<_> = (0..2).map(|_| { let (s, b, cp, ap, a) = (s.clone(), b.clone(), cp.clone(), ap.clone(), a.clone());
+            std::thread::spawn(move || { b.wait(); s.lock().unwrap().approve(&cp, &ap, &a, T + 1).is_ok() }) }).collect();
+        let ok: usize = hs.into_iter().map(|h| h.join().unwrap() as usize).sum();
+        assert_eq!(ok, 1, "round {round}: exactly one of two simultaneous approvals wins");
+        assert_eq!(s.lock().unwrap().state().consumed.len(), 1);
+    }
+}
+#[test] fn s17_two_simultaneous_http_submissions() {
+    use std::io::{Read, Write}; use std::sync::{Arc, Barrier, Mutex};
+    let (mut s, d) = store("s17"); let cp = test_checkpoint(T);
+    let ap = s.begin(&cp, T, 300).unwrap();
+    // The server stamps its own clock; give this pending approval a far expiry by beginning "now".
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let ap = { let _ = ap; s.begin(&test_checkpoint(now), now, 300).unwrap() };
+    let cp = test_checkpoint(now);
+    let body = serde_json::json!({"checkpoint": cp, "approval": ap, "assertion": assert_for(&ap, 0, &key())}).to_string();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let addr = l.local_addr().unwrap();
+    let store = Arc::new(Mutex::new(s)); { let st = store.clone(); std::thread::spawn(move || serve(l, st)); }
+    let b = Arc::new(Barrier::new(2));
+    let hs: Vec<_> = (0..2).map(|_| { let (b, body) = (b.clone(), body.clone()); std::thread::spawn(move || {
+        let mut c = std::net::TcpStream::connect(addr).unwrap(); b.wait();
+        write!(c, "POST /approve HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
+        let mut out = String::new(); c.read_to_string(&mut out).unwrap(); out[9..12].to_string() }) }).collect();
+    let mut codes: Vec<String> = hs.into_iter().map(|h| h.join().unwrap()).collect(); codes.sort();
+    assert_eq!(codes, vec!["200".to_string(), "403".to_string()]);
+    assert_eq!(std::fs::read_to_string(d.join("seal-receipts.jsonl")).unwrap().lines().count(), 1);
+}
+#[test] fn s18_second_process_on_same_state_refused() {
+    let (_s, d) = store("s18");
+    assert_eq!(SealStore::open(&d).err(), Some(SealError::Locked));
+}

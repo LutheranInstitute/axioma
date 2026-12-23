@@ -54,6 +54,10 @@ pub struct SealState {
 #[derive(Debug, PartialEq)]
 pub enum SealError {
     NotTestCredential,
+    /// The deployed prototype only approves zero-fuel TEST checkpoints for no real host.
+    NotTestCheckpoint,
+    /// Another process holds this state directory.
+    Locked,
     UnknownCredential,
     NoPending,
     Expired,
@@ -63,16 +67,19 @@ pub enum SealError {
     Io(String),
 }
 
-pub struct SealStore { dir: PathBuf, state: SealState }
+pub struct SealStore { dir: PathBuf, state: SealState, _lock: std::fs::File }
 
 impl SealStore {
     pub fn open(dir: &Path) -> Result<Self, SealError> {
         std::fs::create_dir_all(dir).map_err(|e| SealError::Io(e.to_string()))?;
+        // One process per state directory: a second server could otherwise accept the same approval.
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("seal.lock")).map_err(|e| SealError::Io(e.to_string()))?;
+        lock.try_lock().map_err(|_| SealError::Locked)?;
         let p = dir.join("seal-state.json");
         let state = if p.exists() {
             serde_json::from_str(&std::fs::read_to_string(&p).map_err(|e| SealError::Io(e.to_string()))?).map_err(|e| SealError::Io(e.to_string()))?
         } else { SealState { schema: STATE_SCHEMA.into(), ..Default::default() } };
-        Ok(SealStore { dir: dir.to_path_buf(), state })
+        Ok(SealStore { dir: dir.to_path_buf(), state, _lock: lock })
     }
 
     pub fn state(&self) -> &SealState { &self.state }
@@ -116,6 +123,7 @@ impl SealStore {
 
     /// Store one pending approval for this exact checkpoint, valid for `ttl` seconds.
     pub fn begin(&mut self, cp: &Checkpoint, now: u64, ttl: u64) -> Result<Approval, SealError> {
+        if !is_harmless_test(cp) { return Err(SealError::NotTestCheckpoint) }
         let mut b = [0u8; 32];
         getrandom::getrandom(&mut b).map_err(|e| SealError::Io(e.to_string()))?;
         let nonce = hex::encode(b);
@@ -175,6 +183,7 @@ pub fn handle(store: &mut SealStore, method: &str, path: &str, body: &str, now: 
                         "challenge": crate::passkey::b64url_encode(&ap.challenge()), "rpId": crate::passkey::RP_ID,
                         "allowCredentials": allow, "userVerification": "required", "timeout": 120000 }}).to_string())
                 }
+                Err(SealError::NotTestCheckpoint) => err(403, "NotTestCheckpoint: only zero-fuel TEST checkpoints for no real host".into()),
                 Err(e) => err(500, format!("{e:?}")),
             }
         }
@@ -222,6 +231,34 @@ pub fn handle(store: &mut SealStore, method: &str, path: &str, body: &str, now: 
 
 /// The harmless checkpoint the first real-device test approves: a TEST root,
 /// a host key of zeros that no machine holds, and a zero fuel lease.
+/// Zero fuel, TEST root, no real host: approving it can never let anything run.
+pub fn is_harmless_test(cp: &Checkpoint) -> bool {
+    cp.root == "TEST" && cp.lease_fuel == 0 && cp.host == "00".repeat(32) && cp.prev.is_none()
+}
+
+/// Serve on an already-bound listener; one thread per connection, one lock around the store,
+/// so simultaneous submissions are decided one at a time against the same consumed set.
+pub fn serve(l: std::net::TcpListener, store: std::sync::Arc<std::sync::Mutex<SealStore>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    for s in l.incoming().flatten() {
+        let store = store.clone();
+        std::thread::spawn(move || {
+            let mut r = BufReader::new(match s.try_clone() { Ok(c) => c, Err(_) => return });
+            let mut line = String::new(); if r.read_line(&mut line).is_err() { return }
+            let mut it = line.split_whitespace(); let (m, p) = (it.next().unwrap_or("").to_string(), it.next().unwrap_or("").to_string());
+            let mut len = 0usize;
+            loop { let mut h = String::new(); if r.read_line(&mut h).is_err() || h == "\r\n" || h.is_empty() { break }
+                if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") { len = v.trim().parse().unwrap_or(0).min(65_536) } }
+            let mut body = vec![0u8; len]; let _ = r.read_exact(&mut body);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            let (code, ct, out) = { let mut g = match store.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+                handle(&mut g, &m, &p, &String::from_utf8_lossy(&body), now) };
+            let mut s = s;
+            let _ = write!(s, "HTTP/1.1 {code} X\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex\r\nConnection: close\r\n\r\n{out}", out.len());
+        });
+    }
+}
+
 pub fn test_checkpoint(now: u64) -> Checkpoint {
     Checkpoint { schema: "ae.checkpoint/0.2".into(), root: "TEST".into(), epoch: 0, prev: None, host: "00".repeat(32),
         anchor: "TEST · harmless".into(), seq: 0, state_hash: "00".repeat(32), chain_head: None, evidence_head: None,
