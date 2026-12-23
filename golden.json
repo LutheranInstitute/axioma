@@ -1,0 +1,64 @@
+{
+  "anchor": "1adf2358981258a486e846d1638ec20fa83ea25039db4c527e200ecc52794430",
+  "at": "2026-12-23T00:31:00-06:00",
+  "call_id": "1b9c5b2dea0275328e06113acd22fe72",
+  "good_result": {
+    "call_id": "1b9c5b2dea0275328e06113acd22fe72",
+    "kind": "tool_result",
+    "signature": "041199b73ef8196c3841dffd9bf497af27c768605f070eacdc6774a44403aeb369866c7dcdcf8d3004eb0d6c58fc2fb5d9fea3ca741f85e8a57cea1c0bb4e708",
+    "value": {
+      "dueño": "otro"
+    }
+  },
+  "grant": {
+    "grant": {
+      "allow_tools": {
+        "banco.consultar": "0b513ad9b4924015ca0902ed079044d3ac5dbec2306f06948c10da8eb6e39f2d",
+        "registro.consultar": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a"
+      },
+      "cell": "ae:sabe",
+      "fuel": 50000,
+      "issued_at": "2026-12-23T00:00:00-06:00",
+      "nonce": "golden",
+      "not_after": "2026-12-24T00:00:00-06:00",
+      "schema": "ae.grant/0.3",
+      "specialty": "separar lo que sé"
+    },
+    "signature": "ee6afcfaa6041d4024b88727412637fd76976cbfcce6c053098de44bbeb8b42ac1078737dd5093c205e79b7a4ffe9573cd817874471303971d4fb7ef474bec01"
+  },
+  "inputs": [
+    {
+      "key": "caso",
+      "kind": "context",
+      "value": "Marta"
+    },
+    {
+      "args": {
+        "finca": 1
+      },
+      "kind": "propose_tool",
+      "tool": "registro.consultar"
+    },
+    {
+      "args": {
+        "monto": 5000
+      },
+      "kind": "propose_tool",
+      "tool": "banco.pagar"
+    }
+  ],
+  "now": "2026-12-23T00:30:00-06:00",
+  "root": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "runtime": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+  "runtime_seed": "0505050505050505050505050505050505050505050505050505050505050505",
+  "signature": "cf60d139da3bcb4b07309488b5fc0d4ad50be777f39d5ad731b252e15e2c7112fd85ec2de3341b62eb2d74185281adb9e7a29377fea189a079ac6ffbb3626e0e",
+  "witness_hash": "bbba38595ade459b45b01f0fb6b6da6b406f45bc601f31c294b774d519ef1def",
+  "wrong_executor_result": {
+    "call_id": "1b9c5b2dea0275328e06113acd22fe72",
+    "kind": "tool_result",
+    "signature": "e54a6402b259d0fcb856895c21c09a7384daa30e4eaae3d55eed337bee4cd9f5c67e71486c421603fda84998f6fd1a6d4b9f3608ffeea611ded0dc4ae206f00e",
+    "value": {
+      "dueño": "otro"
+    }
+  }
+}

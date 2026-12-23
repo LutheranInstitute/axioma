@@ -1,0 +1,44 @@
+{
+  "schema": "ae.build.receipt/0.1",
+  "version": "0.2.6",
+  "at": "2026-12-23T01:10:00-06:00",
+  "toolchain": "rustc 1.100.1 aarch64-unknown-linux-gnu; node v22.24.0; typescript 5 (tsc --strict)",
+  "native_tests": "52/52 passed (20 core + 32 tissue incl. golden writers)",
+  "wasm_tests": "58/58 passed",
+  "wasm": {
+    "file": "wasm/axioma_core.wasm",
+    "bytes": 365407,
+    "sha256": "2011b2d20cd1c4c748b5632e75b958ce6fa8abfaf8969c83875ad3927fcd09db"
+  },
+  "wasm_pinned_test": {
+    "file": "wasm/axioma_core.pinned-test.wasm",
+    "bytes": 365568,
+    "sha256": "1805a07fed3d367c7171dba3b9d6a8a7374135bae751b91ce9d88a13defebecc",
+    "root": "TEST key only"
+  },
+  "src_sha256": {
+    "lib.rs": "be474158661e208bf8154a80c9ce31e6b8c97c899dc9db716631a77b0c1b4332",
+    "tissue.rs": "ce0fe1d59a5e4d28ff37892632ffbd012a89f1922f6e1e77bf19e6bb6cc07ebc"
+  },
+  "golden_tissue": {
+    "run_hash": "dc4111e005f0eeff04ec965c2caeefc1a1d0f837dee2bee6dbd6f0d770e93259",
+    "receipt_hash": "b585082c0937ba2166a5b227286047a0ff5dca121cb2be6e2b6897c5dee216a5"
+  },
+  "measured_same_machine": {
+    "workload": "wasm/test.mjs single-cell 1,000 calls",
+    "us_per_call": 225.5,
+    "note": "one run"
+  },
+  "open_host_side": [
+    "rollback-proof persistence",
+    "key custody isolation",
+    "revocation",
+    "RFC 8785",
+    "cross-runtime synapses",
+    "independent native rebuild (CI)"
+  ],
+  "keys": "all keys are fixed TEST seeds",
+  "previous": {
+    "0.2.5_wasm_sha256": "d7eb323d37a3251155ca45c71f7ead6e45da749711277c0e97e6b494af20e40a"
+  }
+}

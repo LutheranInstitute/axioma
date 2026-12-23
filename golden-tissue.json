@@ -1,0 +1,484 @@
+{
+  "at": "2026-12-23T00:41:00-06:00",
+  "double_ping": [
+    {
+      "fuel": 2500,
+      "members": [
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:sabe",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-a0",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:sabe"
+          },
+          "signature": "7abe79ab9e2cdef506e81a1381b4ebc7a5dc6d99aa98e973368cf6804e242ea9102c80d52e258146c4f67982995adf3f426564a10eb2d8ba85b8b8c6f5119501"
+        },
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:verifica",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-b0",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:verifica"
+          },
+          "signature": "01b9f6513d90b435d0e6d0493c31548b46e9731a986991a9ecfea0376c98d53fd030d8ac8ba906beb5abe7a2919cd454a8badbfd30418e51cc6ac5aeec5b0808"
+        }
+      ],
+      "tissue": {
+        "grant": {
+          "cells": [
+            "5b81cae9b998349514fbc29b8aaf70f707075605615694b52337dad3c06bdd3e",
+            "fde141d4c4bbd1f47897bd2c4866818dea49bf89695acded77f30d533ee795fe"
+          ],
+          "fuel": 2500,
+          "id": "ae:mi-primera-casa",
+          "issued_at": "2026-12-23T00:00:00-06:00",
+          "max_rounds": 10000,
+          "nonce": "t",
+          "not_after": "2026-12-24T00:00:00-06:00",
+          "schema": "ae.tissue/0.2",
+          "synapses": [
+            [
+              "ae:sabe",
+              "ae:verifica"
+            ],
+            [
+              "ae:verifica",
+              "ae:sabe"
+            ]
+          ]
+        },
+        "signature": "0669ee9fa25b97eae5fb1f0df1571a4f36b6178f6822eb188ee6bbd715f61503acca865fe03ac75b58fb7ecf8c6c22597563ce9be693c4ff76562c9a20872c0b"
+      }
+    },
+    {
+      "fuel": 3001,
+      "members": [
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:sabe",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-a1",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:sabe"
+          },
+          "signature": "4ce74f66f82983409f92e741cd68be796e4edd12330f383c3f78f699f90b459f85b10a6e920de43bee5bbca1eb9d1a306689bff7ded4a3782fea1f07d8d9b207"
+        },
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:verifica",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-b1",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:verifica"
+          },
+          "signature": "630cc299dd32107a1570d0fe5c2b7caf2cf8e6ace7bc7c3df46f1635f5ae079bfec826ae16b55b90ac0ac4478dff9aa82bae704714d96c3b97b704dbea824e05"
+        }
+      ],
+      "tissue": {
+        "grant": {
+          "cells": [
+            "6f3d9a9e7b5b1223193912be32c02164f9345488c6705e12f6942a794205406b",
+            "76be98405f17e6d4074e39861be0e7ae98d55375953de0a2ea6b8a9ce077d66e"
+          ],
+          "fuel": 3001,
+          "id": "ae:mi-primera-casa",
+          "issued_at": "2026-12-23T00:00:00-06:00",
+          "max_rounds": 10000,
+          "nonce": "t",
+          "not_after": "2026-12-24T00:00:00-06:00",
+          "schema": "ae.tissue/0.2",
+          "synapses": [
+            [
+              "ae:sabe",
+              "ae:verifica"
+            ],
+            [
+              "ae:verifica",
+              "ae:sabe"
+            ]
+          ]
+        },
+        "signature": "313d5636e1034aff8dea2a0b16ead6eda8f1502deb92ca91634790844fcb89480d823aa10e52e1d52d943954a746b0d6c9c2a66e08deb7ebb236021f521abd0e"
+      }
+    },
+    {
+      "fuel": 4507,
+      "members": [
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:sabe",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-a2",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:sabe"
+          },
+          "signature": "eb4eead56c22b1d15eae45a8fe63d612ade34e3fbc89fae2fe1ebab21a772936bdff990c81993372fbbe8525d34e726b599d6fd700fa756cf96eda4b7ce1660f"
+        },
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:verifica",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-b2",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:verifica"
+          },
+          "signature": "837c56997b0e62a89452234a83deacd128b0cbe7a5aada46d467d79f9d0e4b048db277ae76778ce6b14c8615162202361fd9521b6ac3310880e6b75bea452200"
+        }
+      ],
+      "tissue": {
+        "grant": {
+          "cells": [
+            "0801d1de2f72277b9c6f993a875b48143c04a0b88b0e1b7cf8e3b17caa6f7ebf",
+            "cfd881f3a4ffe1e5ec1717068a3b39f2b3ec664c233159949006458dc6d6fd73"
+          ],
+          "fuel": 4507,
+          "id": "ae:mi-primera-casa",
+          "issued_at": "2026-12-23T00:00:00-06:00",
+          "max_rounds": 10000,
+          "nonce": "t",
+          "not_after": "2026-12-24T00:00:00-06:00",
+          "schema": "ae.tissue/0.2",
+          "synapses": [
+            [
+              "ae:sabe",
+              "ae:verifica"
+            ],
+            [
+              "ae:verifica",
+              "ae:sabe"
+            ]
+          ]
+        },
+        "signature": "054b3c2fc8b7fd0f0131658aa98a2daf1f734ed375d8daa206b06ef0dcac1dcb105e8bad621b0d10c835749053893fb7685f4c841dc9436fc033b6fea7f5150f"
+      }
+    },
+    {
+      "fuel": 5999,
+      "members": [
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:sabe",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-a3",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:sabe"
+          },
+          "signature": "3dc74c5f7ea392e9789ba721e1c23a98b66fd5c08651a1d018cfbf0ddbce5ae0fda2d8459596a65bb0bda0f9517dc9905b772a1024ec6f2fd986f9247c17bc0b"
+        },
+        {
+          "grant": {
+            "allow_tools": {},
+            "cell": "ae:verifica",
+            "fuel": 1000000000,
+            "issued_at": "2026-12-23T00:00:00-06:00",
+            "nonce": "dp-b3",
+            "not_after": "2026-12-24T00:00:00-06:00",
+            "schema": "ae.grant/0.3",
+            "specialty": "ae:verifica"
+          },
+          "signature": "ee8bd24d4959efe6238caea85dbd37b51dc3e7d313f67eb1a22bc85035fb871572ffe1b3b79869cc9d6aaebbe0918ee64dabb944e26e336790d1bf64469f140a"
+        }
+      ],
+      "tissue": {
+        "grant": {
+          "cells": [
+            "142735c0860d8c50325a3d8cd72a57da54c62720c1d2664ad33c7654f4e6ecdc",
+            "bb26b6eae3ccc289159beede7a8e1555eea87954e88c8af5fe4dc15ccafa8c88"
+          ],
+          "fuel": 5999,
+          "id": "ae:mi-primera-casa",
+          "issued_at": "2026-12-23T00:00:00-06:00",
+          "max_rounds": 10000,
+          "nonce": "t",
+          "not_after": "2026-12-24T00:00:00-06:00",
+          "schema": "ae.tissue/0.2",
+          "synapses": [
+            [
+              "ae:sabe",
+              "ae:verifica"
+            ],
+            [
+              "ae:verifica",
+              "ae:sabe"
+            ]
+          ]
+        },
+        "signature": "5a4940438c7a10c4473d65fada2fa0304a3f82f285e97041cb0fbc8f0970635a129c60549e0fca3d91e9161135b9c75c845b09604423cc12821a5152c59b750f"
+      }
+    }
+  ],
+  "dup_members": [
+    {
+      "grant": {
+        "allow_tools": {
+          "registro.consultar": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a"
+        },
+        "cell": "ae:sabe",
+        "fuel": 50000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "ae:sabe",
+        "not_after": "2026-12-24T00:00:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:sabe"
+      },
+      "signature": "7bb8aed7a7fc6ce92a9ff7c593681456de91470e78693cbb69d49823e45da6a00a164e9737bd93555fc124e86e296cd102700b258ce7f43b0d246e4751d99c08"
+    },
+    {
+      "grant": {
+        "allow_tools": {},
+        "cell": "ae:sabe",
+        "fuel": 1000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "dup",
+        "not_after": "2026-12-24T00:00:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:sabe"
+      },
+      "signature": "35c51087026fadb2a06f7934b3a602881f9baa5009de2e10476853b3eb40cb241047a6553e6e95d1674ebb42863d6700cb34ee24c067fc90fc6fb241349ff904"
+    }
+  ],
+  "dup_tissue": {
+    "grant": {
+      "cells": [
+        "1c3648c4aabcb3d5e6216cdf2d9d0effc72113840d43348a5bf877d49ae84dbc",
+        "221ce7122412949622496bf1b9b3edb39fc2e0283814052315610a9408f03a69"
+      ],
+      "fuel": 1000,
+      "id": "ae:mi-primera-casa",
+      "issued_at": "2026-12-23T00:00:00-06:00",
+      "max_rounds": 10000,
+      "nonce": "t",
+      "not_after": "2026-12-24T00:00:00-06:00",
+      "schema": "ae.tissue/0.2",
+      "synapses": []
+    },
+    "signature": "15b1510460d8821f3f8d00753879d3353dcd406a988abe88b125d55a8c1b9091a96364ccc9207af52118f5b6d4d4acdb695fb04ec80552cc8e3cfdba1de8bf0c"
+  },
+  "forged_tissue": {
+    "grant": {
+      "cells": [
+        "1c3648c4aabcb3d5e6216cdf2d9d0effc72113840d43348a5bf877d49ae84dbc",
+        "a0e5a77b1fc8e36ee92dbd45edde93b6f706783dc83ea835c3cb12d22a7b46ca"
+      ],
+      "fuel": 10000,
+      "id": "ae:mi-primera-casa",
+      "issued_at": "2026-12-23T00:00:00-06:00",
+      "max_rounds": 10000,
+      "nonce": "t",
+      "not_after": "2026-12-24T00:00:00-06:00",
+      "schema": "ae.tissue/0.2",
+      "synapses": [
+        [
+          "ae:sabe",
+          "ae:verifica"
+        ],
+        [
+          "ae:verifica",
+          "ae:sabe"
+        ]
+      ]
+    },
+    "signature": "05b383e032252fcd06507807eb7ebfb0f0ac2deeac5ef5ea2af4efbfe6030dbd0ceee048025adb13211d2ff31180df07fd26a9ed43c120d77bf303608c8cd404"
+  },
+  "late_members": [
+    {
+      "grant": {
+        "allow_tools": {
+          "registro.consultar": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a"
+        },
+        "cell": "ae:sabe",
+        "fuel": 50000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "ae:sabe",
+        "not_after": "2026-12-24T00:00:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:sabe"
+      },
+      "signature": "7bb8aed7a7fc6ce92a9ff7c593681456de91470e78693cbb69d49823e45da6a00a164e9737bd93555fc124e86e296cd102700b258ce7f43b0d246e4751d99c08"
+    },
+    {
+      "grant": {
+        "allow_tools": {},
+        "cell": "ae:verifica",
+        "fuel": 1000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "late",
+        "not_after": "2026-12-23T00:10:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:verifica"
+      },
+      "signature": "5b6538b82527d03435e54365364438737616bb4c89adac5c55d85aa9f88710c061d29781ab5fe24fc3fc7ef21a236bc7b9c76b4ddfab34cd3e4cf1a3bc598f0f"
+    }
+  ],
+  "late_tissue": {
+    "grant": {
+      "cells": [
+        "1c3648c4aabcb3d5e6216cdf2d9d0effc72113840d43348a5bf877d49ae84dbc",
+        "827fae49ecdf512dc2343833bc14f13a6756806af6e2eb7f0aea42854338c819"
+      ],
+      "fuel": 1000,
+      "id": "ae:mi-primera-casa",
+      "issued_at": "2026-12-23T00:00:00-06:00",
+      "max_rounds": 10000,
+      "nonce": "t",
+      "not_after": "2026-12-24T00:00:00-06:00",
+      "schema": "ae.tissue/0.2",
+      "synapses": []
+    },
+    "signature": "ffea51e00c72fc9359b8fa5155468dd4e1fc89da11169ed3b18b109df9500da6061a1a6bb1fd0beb0dce3a5371ad71ad40247a9528c0c78d44f38fe1a115600e"
+  },
+  "loop_members": [
+    {
+      "grant": {
+        "allow_tools": {},
+        "cell": "ae:sabe",
+        "fuel": 1000000000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "loop-a",
+        "not_after": "2026-12-24T00:00:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:sabe"
+      },
+      "signature": "c4db34cbc9d9778b7862d84a207af3b42fe8f96d3550770d3ddf5f441d3f05a367486104c66dbcf473bf0c1b67b447c1e60136e7304392e9691a57958cf21d02"
+    },
+    {
+      "grant": {
+        "allow_tools": {},
+        "cell": "ae:verifica",
+        "fuel": 1000000000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "loop-b",
+        "not_after": "2026-12-24T00:00:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:verifica"
+      },
+      "signature": "f5ea924c36c55cad2aca8084c9633b4f41d2137f02ba4212569eb87e5b465776d3943dfd0edff3d776e10d2b4eaa8cb135898504180b0dfb931cc5a676969208"
+    }
+  ],
+  "loop_tissue": {
+    "grant": {
+      "cells": [
+        "a5744daee6eb01e6c8b522a776001dc5bfb45d56b29d4b1cc1b54d81d724d553",
+        "ad9476fba549644d5b6726cb5c99bf2548fe51451364c7fc34d7a65f2dbdebc4"
+      ],
+      "fuel": 1000000000,
+      "id": "ae:mi-primera-casa",
+      "issued_at": "2026-12-23T00:00:00-06:00",
+      "max_rounds": 70,
+      "nonce": "t",
+      "not_after": "2026-12-24T00:00:00-06:00",
+      "schema": "ae.tissue/0.2",
+      "synapses": [
+        [
+          "ae:sabe",
+          "ae:verifica"
+        ],
+        [
+          "ae:verifica",
+          "ae:sabe"
+        ]
+      ]
+    },
+    "signature": "323f719421d6793c1c4f733278f77ae7c2230082ab2c7ad8f17e4ce342e63df7a8fa2910e4ae5b25606ce9144e29612c3f99578dc6d68b5471b81c840b5db104"
+  },
+  "members": [
+    {
+      "grant": {
+        "allow_tools": {
+          "registro.consultar": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a"
+        },
+        "cell": "ae:sabe",
+        "fuel": 50000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "ae:sabe",
+        "not_after": "2026-12-24T00:00:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:sabe"
+      },
+      "signature": "7bb8aed7a7fc6ce92a9ff7c593681456de91470e78693cbb69d49823e45da6a00a164e9737bd93555fc124e86e296cd102700b258ce7f43b0d246e4751d99c08"
+    },
+    {
+      "grant": {
+        "allow_tools": {},
+        "cell": "ae:verifica",
+        "fuel": 50000,
+        "issued_at": "2026-12-23T00:00:00-06:00",
+        "nonce": "ae:verifica",
+        "not_after": "2026-12-24T00:00:00-06:00",
+        "schema": "ae.grant/0.3",
+        "specialty": "ae:verifica"
+      },
+      "signature": "7c5fc14656e4789363c2a8bb78a20d73c0e3709c5d73886608e092ef77541e221149a18d0a976ddfe19eaee80a4091bc635b2f729e9e3602f258debaacf7470b"
+    }
+  ],
+  "now": "2026-12-23T00:40:00-06:00",
+  "receipt_hash": "b585082c0937ba2166a5b227286047a0ff5dca121cb2be6e2b6897c5dee216a5",
+  "receipt_signature": "7865b3eb5bbe69b88fe44ceadf37c7f17b4a6b8efbfa13741ea5038e56796dceafa642615caecbe4ae552686ece4893f28abc8676dd50f80873b8e880d7a490a",
+  "receiver_witness": "21f000b92ebc15cdfdb20d3645dba25f30d9b96edf23e2058a2b6dc64e423c26",
+  "root": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "run_hash": "dc4111e005f0eeff04ec965c2caeefc1a1d0f837dee2bee6dbd6f0d770e93259",
+  "runtime": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+  "runtime_seed": "0505050505050505050505050505050505050505050505050505050505050505",
+  "seed": [
+    [
+      "ae:sabe",
+      [
+        {
+          "kind": "emit",
+          "to": "ae:verifica",
+          "value": "¿quién es el dueño?"
+        },
+        {
+          "kind": "emit",
+          "to": "ae:otra",
+          "value": "x"
+        }
+      ]
+    ]
+  ],
+  "tissue": {
+    "grant": {
+      "cells": [
+        "1c3648c4aabcb3d5e6216cdf2d9d0effc72113840d43348a5bf877d49ae84dbc",
+        "a0e5a77b1fc8e36ee92dbd45edde93b6f706783dc83ea835c3cb12d22a7b46ca"
+      ],
+      "fuel": 10000,
+      "id": "ae:mi-primera-casa",
+      "issued_at": "2026-12-23T00:00:00-06:00",
+      "max_rounds": 10000,
+      "nonce": "t",
+      "not_after": "2026-12-24T00:00:00-06:00",
+      "schema": "ae.tissue/0.2",
+      "synapses": [
+        [
+          "ae:sabe",
+          "ae:verifica"
+        ]
+      ]
+    },
+    "signature": "6b1a0fe1dffe0e6d44603ee10e62ebfe1a3a9f7f9f19803751cc6024cded09ac278338d089af997b9a43820d1d1b8a2c3dd62711cb68d65f224e2e6b7fd73e0a"
+  }
+}
