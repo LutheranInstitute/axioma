@@ -16,6 +16,11 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check licenses
+      - name: host licenses (incl. p256 for the passkey verifier)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+          manifest-path: host/Cargo.toml
   build-test:
     strategy:
       fail-fast: false

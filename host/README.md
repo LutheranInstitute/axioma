@@ -49,3 +49,20 @@ Demonstrated in `concurrent-on_accept/` and `concurrent-every_step/`: A keeps ru
 - A host fed only an old checkpoint could fork offline; its work can never be sealed, because the human's next checkpoint extends the latest one (`prev`, `epoch`).
 - On migration, B re-signs the replayed history with its own key; A's chain stays as evidence in the lineage. B attests that it recomputed it, not that A's key signed it.
 - Keys in the demo are fixed public TEST keys. Key custody, revocation, RFC 8785 and cross-runtime synapses remain open.
+
+
+## 0.3.3 · æ🔐 passkey approval (research branch, TEST credential only)
+
+A WebAuthn assertion is **not** a drop-in Ed25519 checkpoint signature: the authenticator signs `authenticatorData || SHA-256(clientDataJSON)`, and the browser writes `clientDataJSON`. `src/passkey.rs` accepts an assertion only when all of this is bound and checked:
+
+| bound | how |
+| --- | --- |
+| intended action + exact checkpoint | `ae.seal.approval/0.1` names `seal_checkpoint`, `hash_of(Checkpoint)`, epoch and host; its canonical SHA-256 **is** the WebAuthn challenge |
+| fresh challenge | a 32-byte nonce issued by the verifier, used once |
+| origin | `clientDataJSON.origin` must be exactly `https://seal.cli.llc`; `type` = `webauthn.get`; cross-origin refused |
+| relying party | `rpIdHash` = SHA-256(`seal.cli.llc`) — not `cli.llc`, not a GitHub Pages origin; user presence **and** user verification required |
+| credential | enrolled id + P-256 key (ES256); a signature counter that is used never goes backwards |
+
+Tests `p01`–`p15` (`tests/passkey.rs`) use a **simulated authenticator with a fixed TEST P-256 key**: the exact approval passes; GitHub Pages origin, parent-domain origin, broad RP ID, another checkpoint, another action, a reused nonce, missing UV, cross-origin, an assertion for another approval, another key, tampered client data, a registration ceremony and a stale counter are refused.
+
+**Not done, on purpose.** No real key enrollment; no real browser assertion yet; `Host::authorize` does not read the approval, and the HUMAN://ROOT TEST key is not replaced. An approval proves an enrolled passkey approved one exact checkpoint, **not which physical device** answered: an iCloud-synced passkey can live on several devices. The control room at `seal.cli.llc` will be private and separate from the public museum; it does not exist yet (no DNS, no page).

@@ -17,13 +17,15 @@
 //!
 //! Intelligence can migrate; human authority cannot be inherited.
 
+pub mod passkey;
+
 use axioma_core::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub const HOST_VERSION: &str = "0.3.2";
+pub const HOST_VERSION: &str = "0.3.3";
 pub const CHECKPOINT_SCHEMA: &str = "ae.checkpoint/0.2";
 /// Freshness modes the human chooses per checkpoint.
 pub const ON_ACCEPT: &str = "on_accept";
