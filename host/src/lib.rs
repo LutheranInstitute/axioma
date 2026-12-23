@@ -18,6 +18,7 @@
 //! Intelligence can migrate; human authority cannot be inherited.
 
 pub mod passkey;
+pub mod seal;
 
 use axioma_core::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>æ🔐 control room · PRIVATE · TEST</title>
+<style>
+:root{--void:#050505;--gold:#D4AF37;--neon:#00ff9d;--cyan:#70dcff;--mag:#ff2d78;--dim:#8a8a8a;--line:#1d1d1d}
+*{box-sizing:border-box}body{margin:0;background:var(--void);color:#e8e8e8;font:14px/1.45 ui-monospace,Menlo,monospace}
+main{max-width:460px;margin:0 auto;padding:18px 14px calc(28px + env(safe-area-inset-bottom))}
+h1{font-size:18px;margin:4px 0}h1 b{color:var(--gold)}.dim{color:var(--dim);font-size:12px}
+.tag{display:inline-block;border:1px solid var(--mag);color:var(--mag);padding:1px 6px;border-radius:3px;font-size:11px;margin-right:4px}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0;background:#0b0b0b}
+code{color:var(--cyan);overflow-wrap:anywhere}button{width:100%;padding:14px;margin-top:10px;border-radius:8px;border:1px solid var(--gold);background:#161204;color:var(--gold);font:inherit;font-weight:700}
+.ok{color:var(--neon)}.bad{color:var(--mag)}
+</style></head><body><main>
+<div class="dim">&gt;_ æ Studio · HUMAN://ROOT</div>
+<h1><b>æ🔐 control room</b></h1>
+<div><span class="tag">PRIVATE</span><span class="tag">TEST credential</span><span class="tag">approves only · executes nothing</span></div>
+<div class="card" id="list">loading pending approvals…</div>
+<div class="card"><div class="dim">1 · once: create an isolated TEST passkey for seal.cli.llc</div><button id="enroll">Enroll TEST passkey</button>
+<div class="dim" style="margin-top:10px">2 · prepare a harmless TEST checkpoint (no real host, zero fuel)</div><button id="test">Prepare harmless TEST checkpoint</button><div id="msg" class="dim"></div></div>
+<div class="dim">Each approval names one exact checkpoint hash, a nonce and an expiry, and is consumed once. It sits beside the HUMAN://ROOT TEST key; it does not replace it and grants no execution.</div>
+<script>
+const $=id=>document.getElementById(id);
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const ub64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+let CURRENT=null; // {checkpoint, approval, publicKey} kept from /begin in this session
+async function load(){const r=await (await fetch('/pending')).json();
+  $('list').innerHTML=r.pending.length?r.pending.map(p=>`<div>epoch ${p.epoch} · checkpoint <code>${p.checkpoint.slice(0,16)}…</code><div class="dim">expires in ${p.expires_in}s · host ${p.host.slice(0,8)}…</div></div>`).join('')+(CURRENT?'<button id="go">Approve this exact checkpoint with my passkey</button>':''):'<span class="dim">nothing pending</span>';
+  if($('go'))$('go').onclick=approve;}
+async function approve(){const pk=CURRENT.publicKey;
+  const cred=await navigator.credentials.get({publicKey:{challenge:ub64u(pk.challenge),rpId:pk.rpId,userVerification:'required',timeout:pk.timeout,
+    allowCredentials:pk.allowCredentials.map(c=>({type:'public-key',id:ub64u(c.id)}))}});
+  const assertion={credential_id:b64u(cred.rawId),authenticator_data:b64u(cred.response.authenticatorData),client_data_json:b64u(cred.response.clientDataJSON),signature:b64u(cred.response.signature)};
+  const r=await fetch('/approve',{method:'POST',body:JSON.stringify({checkpoint:CURRENT.checkpoint,approval:CURRENT.approval,assertion})});
+  const j=await r.json(); $('list').innerHTML=r.ok?`<b class="ok">✓ approved once</b><div class="dim">receipt approval <code>${j.approval.slice(0,16)}…</code></div>`:`<b class="bad">✗ ${j.error}</b>`; CURRENT=null;}
+$('enroll').onclick=async()=>{const o=await (await fetch('/enroll-begin',{method:'POST'})).json();
+  const c=await navigator.credentials.create({publicKey:{...o,challenge:ub64u(o.challenge),user:{...o.user,id:ub64u(o.user.id)}}});
+  const reg={credential_id:b64u(c.rawId),client_data_json:b64u(c.response.clientDataJSON),attestation_object:b64u(c.response.attestationObject)};
+  const r=await fetch('/enroll-finish',{method:'POST',body:JSON.stringify({registration:reg,challenge:o.challenge,label:'TEST · iPhone · '+new Date().toISOString()})});
+  const j=await r.json(); $('msg').innerHTML=r.ok?'<span class="ok">✓ TEST passkey enrolled</span>':'<span class="bad">✗ '+j.error+'</span>';};
+$('test').onclick=async()=>{const r=await (await fetch('/begin-test',{method:'POST'})).json(); CURRENT={checkpoint:r.checkpoint,approval:r.approval,publicKey:r.publicKey}; load();};
+window.beginApproval=async cp=>{const r=await (await fetch('/begin',{method:'POST',body:JSON.stringify(cp)})).json(); CURRENT={checkpoint:cp,approval:r.approval,publicKey:r.publicKey}; load();};
+load();
+</script></main></body></html>

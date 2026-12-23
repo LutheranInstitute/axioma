@@ -147,53 +147,139 @@ impl PasskeyVerifier {
         n
     }
 
-    /// Verify that the human, through the enrolled credential, approved exactly
-    /// `cp` for action seal_checkpoint, at seal.cli.llc, answering our nonce.
+    /// Verify against the nonce this verifier issued (consumed once).
     pub fn verify(&mut self, cp: &Checkpoint, approval: &Approval, a: &Assertion) -> Result<ApprovalReceipt, PasskeyError> {
-        use PasskeyError::*;
-        if a.credential_id != self.credential.id { return Err(UnknownCredential) }
-        // 1 · the approval names this action, this exact checkpoint, this RP and origin
-        if approval.schema != APPROVAL_SCHEMA { return Err(ApprovalMismatch("schema")) }
-        if approval.action != ACTION_SEAL { return Err(ApprovalMismatch("action")) }
-        if approval.checkpoint != hash_of(cp) { return Err(ApprovalMismatch("checkpoint")) }
-        if approval.epoch != cp.epoch || approval.host != cp.host { return Err(ApprovalMismatch("epoch/host")) }
-        if approval.rp_id != RP_ID || approval.origin != ORIGIN { return Err(ApprovalMismatch("rp/origin")) }
-        // 2 · single-use nonce
-        match self.issued.take() { Some(n) if n == approval.nonce => {}, _ => return Err(NonceNotIssued) }
-        // 3 · clientDataJSON: type, exact origin, no cross-origin, challenge
-        let cdj = b64url_decode(&a.client_data_json).ok_or(BadEncoding("clientDataJSON"))?;
-        let cd: serde_json::Value = serde_json::from_slice(&cdj).map_err(|_| BadEncoding("clientDataJSON"))?;
-        if cd["type"] != "webauthn.get" { return Err(WrongType) }
-        let origin = cd["origin"].as_str().unwrap_or("");
-        if origin != ORIGIN { return Err(WrongOrigin(origin.into())) }
-        if cd["crossOrigin"].as_bool() == Some(true) || cd.get("topOrigin").is_some() { return Err(CrossOrigin) }
-        let ch = b64url_decode(cd["challenge"].as_str().unwrap_or("")).ok_or(BadEncoding("challenge"))?;
-        if ch != approval.challenge() { return Err(ChallengeMismatch) }
-        // 4 · authenticatorData: rpIdHash, UP and UV, counter
-        let ad = b64url_decode(&a.authenticator_data).ok_or(BadEncoding("authenticatorData"))?;
-        if ad.len() < 37 { return Err(BadEncoding("authenticatorData")) }
-        let rp_hash: [u8; 32] = Sha256::digest(RP_ID.as_bytes()).into();
-        if ad[..32] != rp_hash { return Err(WrongRpId) }
-        let flags = ad[32];
-        if flags & 0x01 == 0 { return Err(UserNotPresent) }
-        if flags & 0x04 == 0 { return Err(UserNotVerified) }
-        let count = u32::from_be_bytes([ad[33], ad[34], ad[35], ad[36]]);
-        // 5 · signature over authenticatorData || SHA-256(clientDataJSON)
-        let key = VerifyingKey::from_sec1_bytes(&hex::decode(&self.credential.public_key).map_err(|_| BadEncoding("public key"))?)
-            .map_err(|_| BadEncoding("public key"))?;
-        let sig = Signature::from_der(&b64url_decode(&a.signature).ok_or(BadEncoding("signature"))?).map_err(|_| BadEncoding("signature"))?;
-        let mut msg = ad.clone();
-        msg.extend_from_slice(&Sha256::digest(&cdj));
-        key.verify(&msg, &sig).map_err(|_| BadSignature)?;
-        // a counter that is used must grow (synced passkeys often report 0 forever)
-        if (count != 0 || self.sign_count != 0) && count <= self.sign_count {
-            return Err(CounterWentBackwards { seen: self.sign_count, got: count })
-        }
-        self.sign_count = count;
-        Ok(ApprovalReceipt {
-            schema: "ae.seal.approval.receipt/0.1".into(), approval: hash_of(approval), checkpoint: approval.checkpoint.clone(),
-            credential: self.credential.id.clone(), rp_id: RP_ID.into(), origin: ORIGIN.into(), sign_count: count, user_verified: true,
-            note: "Approval of one exact checkpoint by an enrolled passkey. Does not identify a physical device; sits beside HUMAN://ROOT, does not replace it.".into(),
-        })
+        if a.credential_id != self.credential.id { return Err(PasskeyError::UnknownCredential) }
+        match self.issued.take() { Some(n) if n == approval.nonce => {}, _ => return Err(PasskeyError::NonceNotIssued) }
+        let r = verify_assertion(&self.credential, self.sign_count, cp, approval, a)?;
+        self.sign_count = r.sign_count;
+        Ok(r)
     }
+}
+
+/// Stateless core of the check. The caller owns the nonce (issued once) and
+/// the stored counter, and persists the new counter on success.
+pub fn verify_assertion(cred: &Credential, seen_count: u32, cp: &Checkpoint, approval: &Approval, a: &Assertion) -> Result<ApprovalReceipt, PasskeyError> {
+    use PasskeyError::*;
+    if a.credential_id != cred.id { return Err(UnknownCredential) }
+    // 1 · the approval names this action, this exact checkpoint, this RP and origin
+    if approval.schema != APPROVAL_SCHEMA { return Err(ApprovalMismatch("schema")) }
+    if approval.action != ACTION_SEAL { return Err(ApprovalMismatch("action")) }
+    if approval.checkpoint != hash_of(cp) { return Err(ApprovalMismatch("checkpoint")) }
+    if approval.epoch != cp.epoch || approval.host != cp.host { return Err(ApprovalMismatch("epoch/host")) }
+    if approval.rp_id != RP_ID || approval.origin != ORIGIN { return Err(ApprovalMismatch("rp/origin")) }
+    // 3 · clientDataJSON: type, exact origin, no cross-origin, challenge
+    let cdj = b64url_decode(&a.client_data_json).ok_or(BadEncoding("clientDataJSON"))?;
+    let cd: serde_json::Value = serde_json::from_slice(&cdj).map_err(|_| BadEncoding("clientDataJSON"))?;
+    if cd["type"] != "webauthn.get" { return Err(WrongType) }
+    let origin = cd["origin"].as_str().unwrap_or("");
+    if origin != ORIGIN { return Err(WrongOrigin(origin.into())) }
+    if cd["crossOrigin"].as_bool() == Some(true) || cd.get("topOrigin").is_some() { return Err(CrossOrigin) }
+    let ch = b64url_decode(cd["challenge"].as_str().unwrap_or("")).ok_or(BadEncoding("challenge"))?;
+    if ch != approval.challenge() { return Err(ChallengeMismatch) }
+    // 4 · authenticatorData: rpIdHash, UP and UV, counter
+    let ad = b64url_decode(&a.authenticator_data).ok_or(BadEncoding("authenticatorData"))?;
+    if ad.len() < 37 { return Err(BadEncoding("authenticatorData")) }
+    let rp_hash: [u8; 32] = Sha256::digest(RP_ID.as_bytes()).into();
+    if ad[..32] != rp_hash { return Err(WrongRpId) }
+    let flags = ad[32];
+    if flags & 0x01 == 0 { return Err(UserNotPresent) }
+    if flags & 0x04 == 0 { return Err(UserNotVerified) }
+    let count = u32::from_be_bytes([ad[33], ad[34], ad[35], ad[36]]);
+    // 5 · signature over authenticatorData || SHA-256(clientDataJSON)
+    let key = VerifyingKey::from_sec1_bytes(&hex::decode(&cred.public_key).map_err(|_| BadEncoding("public key"))?)
+        .map_err(|_| BadEncoding("public key"))?;
+    let sig = Signature::from_der(&b64url_decode(&a.signature).ok_or(BadEncoding("signature"))?).map_err(|_| BadEncoding("signature"))?;
+    let mut msg = ad.clone();
+    msg.extend_from_slice(&Sha256::digest(&cdj));
+    key.verify(&msg, &sig).map_err(|_| BadSignature)?;
+    // a counter that is used must grow (synced passkeys often report 0 forever)
+    if (count != 0 || seen_count != 0) && count <= seen_count {
+        return Err(CounterWentBackwards { seen: seen_count, got: count })
+    }
+    Ok(ApprovalReceipt {
+        schema: "ae.seal.approval.receipt/0.1".into(), approval: hash_of(approval), checkpoint: approval.checkpoint.clone(),
+        credential: cred.id.clone(), rp_id: RP_ID.into(), origin: ORIGIN.into(), sign_count: count, user_verified: true,
+        note: "Approval of one exact checkpoint by an enrolled passkey. Does not identify a physical device; sits beside HUMAN://ROOT, does not replace it.".into(),
+    })
+}
+
+// ---------- TEST enrollment (registration ceremony, attestation "none") ----------
+
+/// Minimal CBOR (RFC 8949) reader: just what a WebAuthn attestationObject and
+/// a COSE EC2 key need (unsigned/negative ints, byte/text strings, maps, arrays).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cbor { Int(i64), Bytes(Vec<u8>), Text(String), Array(Vec<Cbor>), Map(Vec<(Cbor, Cbor)>), Other }
+
+pub fn cbor_read(b: &[u8], i: &mut usize, depth: u8) -> Option<Cbor> {
+    if depth > 8 { return None }
+    let ib = *b.get(*i)?; *i += 1;
+    let (major, info) = (ib >> 5, ib & 31);
+    let mut arg = |info: u8| -> Option<u64> {
+        Some(match info { 0..=23 => info as u64,
+            24 => { let v = *b.get(*i)? as u64; *i += 1; v }
+            25 => { let v = u16::from_be_bytes(b.get(*i..*i + 2)?.try_into().ok()?) as u64; *i += 2; v }
+            26 => { let v = u32::from_be_bytes(b.get(*i..*i + 4)?.try_into().ok()?) as u64; *i += 4; v }
+            27 => { let v = u64::from_be_bytes(b.get(*i..*i + 8)?.try_into().ok()?); *i += 8; v }
+            _ => return None })
+    };
+    let n = arg(info)?;
+    Some(match major {
+        0 => Cbor::Int(i64::try_from(n).ok()?),
+        1 => Cbor::Int(-1 - i64::try_from(n).ok()?),
+        2 => { let n = n as usize; let v = b.get(*i..*i + n)?.to_vec(); *i += n; Cbor::Bytes(v) }
+        3 => { let n = n as usize; let v = String::from_utf8(b.get(*i..*i + n)?.to_vec()).ok()?; *i += n; Cbor::Text(v) }
+        4 => { let mut v = vec![]; for _ in 0..n.min(64) { v.push(cbor_read(b, i, depth + 1)?) } Cbor::Array(v) }
+        5 => { let mut v = vec![]; for _ in 0..n.min(64) { let k = cbor_read(b, i, depth + 1)?; let x = cbor_read(b, i, depth + 1)?; v.push((k, x)) } Cbor::Map(v) }
+        _ => Cbor::Other,
+    })
+}
+
+fn map_get<'a>(m: &'a Cbor, k: &Cbor) -> Option<&'a Cbor> {
+    if let Cbor::Map(v) = m { v.iter().find(|(a, _)| a == k).map(|(_, x)| x) } else { None }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Registration {
+    pub credential_id: String,
+    pub client_data_json: String,
+    pub attestation_object: String,
+}
+
+/// Verify a registration ceremony for a TEST credential at seal.cli.llc and
+/// return the credential (ES256 only). Attestation format must be "none": this
+/// proves the key was created for this RP with user verification, not which
+/// device or vendor holds it.
+pub fn verify_registration(reg: &Registration, challenge: &[u8], label: &str) -> Result<Credential, PasskeyError> {
+    use PasskeyError::*;
+    let cdj = b64url_decode(&reg.client_data_json).ok_or(BadEncoding("clientDataJSON"))?;
+    let cd: serde_json::Value = serde_json::from_slice(&cdj).map_err(|_| BadEncoding("clientDataJSON"))?;
+    if cd["type"] != "webauthn.create" { return Err(WrongType) }
+    let origin = cd["origin"].as_str().unwrap_or("");
+    if origin != ORIGIN { return Err(WrongOrigin(origin.into())) }
+    if cd["crossOrigin"].as_bool() == Some(true) || cd.get("topOrigin").is_some() { return Err(CrossOrigin) }
+    if b64url_decode(cd["challenge"].as_str().unwrap_or("")).as_deref() != Some(challenge) { return Err(ChallengeMismatch) }
+    let ao = b64url_decode(&reg.attestation_object).ok_or(BadEncoding("attestationObject"))?;
+    let mut i = 0; let obj = cbor_read(&ao, &mut i, 0).ok_or(BadEncoding("attestationObject"))?;
+    if map_get(&obj, &Cbor::Text("fmt".into())) != Some(&Cbor::Text("none".into())) { return Err(BadEncoding("attestation fmt (only none)")) }
+    let ad = match map_get(&obj, &Cbor::Text("authData".into())) { Some(Cbor::Bytes(b)) => b.clone(), _ => return Err(BadEncoding("authData")) };
+    if ad.len() < 55 { return Err(BadEncoding("authData")) }
+    let rp_hash: [u8; 32] = Sha256::digest(RP_ID.as_bytes()).into();
+    if ad[..32] != rp_hash { return Err(WrongRpId) }
+    let flags = ad[32];
+    if flags & 0x01 == 0 { return Err(UserNotPresent) }
+    if flags & 0x04 == 0 { return Err(UserNotVerified) }
+    if flags & 0x40 == 0 { return Err(BadEncoding("no attested credential data")) }
+    let idlen = u16::from_be_bytes([ad[53], ad[54]]) as usize;
+    let id = ad.get(55..55 + idlen).ok_or(BadEncoding("credential id"))?.to_vec();
+    if b64url_encode(&id) != reg.credential_id { return Err(UnknownCredential) }
+    let mut j = 55 + idlen; let key = cbor_read(&ad, &mut j, 0).ok_or(BadEncoding("COSE key"))?;
+    // COSE: 1 kty = 2 (EC2), 3 alg = -7 (ES256), -1 crv = 1 (P-256), -2 x, -3 y
+    if map_get(&key, &Cbor::Int(1)) != Some(&Cbor::Int(2)) || map_get(&key, &Cbor::Int(3)) != Some(&Cbor::Int(-7)) || map_get(&key, &Cbor::Int(-1)) != Some(&Cbor::Int(1)) {
+        return Err(BadEncoding("only ES256 P-256 keys"))
+    }
+    let (x, y) = match (map_get(&key, &Cbor::Int(-2)), map_get(&key, &Cbor::Int(-3))) { (Some(Cbor::Bytes(x)), Some(Cbor::Bytes(y))) if x.len() == 32 && y.len() == 32 => (x, y), _ => return Err(BadEncoding("EC2 x/y")) };
+    let mut sec1 = vec![4u8]; sec1.extend_from_slice(x); sec1.extend_from_slice(y);
+    VerifyingKey::from_sec1_bytes(&sec1).map_err(|_| BadEncoding("public key"))?;
+    Ok(Credential { id: reg.credential_id.clone(), public_key: hex::encode(sec1), label: label.into() })
 }
